@@ -164,10 +164,9 @@ internal class RuleSourcePlan(private val config: RuleSourceConfig) {
         val now = System.currentTimeMillis()
         val head = preferredRoute.coerceIn(0, routes.lastIndex)
         val order = listOf(head) + routes.indices.filter { it != head }
-        val attempts = order.filter { routeCooldownUntil.get(it) <= now }
-        if (attempts.isEmpty()) {
-            throw IllegalStateException("All download routes failed recently for $path")
-        }
+        // Routes on cooldown are still tried, just after the healthy ones, so a burst of timeouts
+        // can never shrink the catalog when at least one route still answers.
+        val attempts = order.sortedBy { routeCooldownUntil.get(it) > now }
         var firstFailure: Exception? = null
         for (index in attempts) {
             try {

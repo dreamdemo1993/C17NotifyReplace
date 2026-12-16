@@ -25,11 +25,17 @@ internal object AnipRuleSource {
         ColorOs("icons/system/coloros/manifest.json", "icons/system/coloros/res"),
     }
 
+    /** Result of one catalog sync: the serialized payload plus rules dropped for missing icons. */
+    data class SyncOutput(
+        val json: String,
+        val skipped: Int,
+    )
+
     fun sync(
         httpClient: OkHttpClient,
         plan: RuleSourcePlan,
         onProgress: (RuleRepository.SyncProgress) -> Unit = {},
-    ): String {
+    ): SyncOutput {
         val manifestTotal = 3
         onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Manifests, 0, manifestTotal))
         val colorOsManifest = downloadManifest(
@@ -56,7 +62,10 @@ internal object AnipRuleSource {
         val entries = mergeManifests(colorOsManifest, gameManifest, appManifest)
         val inputs = downloadRuleInputs(httpClient, plan, entries, onProgress)
         check(inputs.isNotEmpty()) { "No rule entries could be downloaded from ANIP" }
-        return inputsToJson(inputs)
+        return SyncOutput(
+            json = inputsToJson(inputs),
+            skipped = (entries.size - inputs.size).coerceAtLeast(0),
+        )
     }
 
     private fun downloadManifest(

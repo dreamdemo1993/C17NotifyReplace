@@ -25,6 +25,7 @@ object RuleRepository {
     data class SyncResult(
         val count: Int,
         val updatedAt: Long,
+        val skipped: Int = 0,
     )
 
     sealed class SyncFailure(
@@ -142,7 +143,7 @@ object RuleRepository {
         onProgress(SyncProgress(SyncPhase.Saving, 0, 0))
         val updatedAt = System.currentTimeMillis()
         val catalog = try {
-            RuleStore.updateRules(merged, updatedAt)
+            RuleStore.updateRules(merged.json, updatedAt)
         } catch (exception: RuleParseException) {
             throw SyncFailure.InvalidPayload(exception)
         } catch (exception: IllegalArgumentException) {
@@ -156,11 +157,12 @@ object RuleRepository {
             message = "Rule catalogs downloaded and validated",
             attributes = mapOf(
                 "rules" to catalog.size,
+                "skipped" to merged.skipped,
                 "repository" to plan.repository,
                 "source" to plan.winningLabel,
             ),
         )
-        return SyncResult(count = catalog.size, updatedAt = updatedAt)
+        return SyncResult(count = catalog.size, updatedAt = updatedAt, skipped = merged.skipped)
     }
 
     private fun logFailure(exception: Exception) {

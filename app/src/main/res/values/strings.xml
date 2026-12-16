@@ -183,6 +183,7 @@
     <string name="dialog_cancel">取消</string>
     <string name="dialog_confirm_restart">确认重启</string>
     <string name="message_rules_update_success">已更新 %1$d 条规则</string>
+    <string name="message_rules_update_skipped_suffix">，跳过 %1$d 条（图标下载失败）</string>
     <string name="message_rules_update_not_applied">已更新 %1$d 条规则，暂未生效：%2$s</string>
     <string name="message_rules_update_service_unavailable">已更新 %1$d 条规则，模块服务断开，暂未生效</string>
     <string name="message_rules_update_failed">规则更新失败：%1$s</string>

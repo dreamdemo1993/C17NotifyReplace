@@ -215,6 +215,11 @@ class HomeActivity : ComponentActivity() {
         ) { result ->
             result.onSuccess { syncResult ->
                 refreshLocalState()
+                val skippedSuffix = if (syncResult.skipped > 0) {
+                    getString(R.string.message_rules_update_skipped_suffix, syncResult.skipped)
+                } else {
+                    ""
+                }
                 val service = currentService
                 if (service == null) {
                     uiState = uiState.copy(
@@ -222,7 +227,10 @@ class HomeActivity : ComponentActivity() {
                         syncProgress = null,
                     )
                     onShowMessage(
-                        getString(R.string.message_rules_update_service_unavailable, syncResult.count)
+                        getString(
+                            R.string.message_rules_update_service_unavailable,
+                            syncResult.count,
+                        ) + skippedSuffix
                     )
                     return@onSuccess
                 }
@@ -240,14 +248,14 @@ class HomeActivity : ComponentActivity() {
                             getString(
                                 R.string.message_rules_update_success,
                                 syncResult.count
-                            )
+                            ) + skippedSuffix
 
                         is RemoteRuleMirror.PublishResult.Failed ->
                             getString(
                                 R.string.message_rules_update_not_applied,
                                 syncResult.count,
                                 mirrorResult.failure.userMessage,
-                            )
+                            ) + skippedSuffix
                     }
                     onShowMessage(message)
                 }
