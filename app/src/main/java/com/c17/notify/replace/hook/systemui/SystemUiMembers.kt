@@ -42,6 +42,13 @@ internal data class OplusHeaderMembers(
      * row icon (avatar composition). Everything the host does asynchronously lands here.
      */
     val applyExpandedCanvasIconWithBadge: Method?,
+    /**
+     * `resolveHeaderViewsPlus()` — ColorOS 17.99 moved the header badge/avatar composition block
+     * (the `getHeaderIconBadgeDrawable(key)` lookup and its async fallback) out of
+     * `updateIconRoundness` and into this method, which runs at bind time before any roundness
+     * call. Hooking its entry is what arms the row context the badge-drawable hook needs.
+     */
+    val resolveHeaderViewsPlus: Method?,
 )
 
 /**
@@ -642,6 +649,11 @@ internal object SystemUiMembers {
                         Integer.TYPE,
                         Integer.TYPE,
                         String::class.java,
+                    ),
+                    resolveHeaderViewsPlus = Reflection.findMethodReturning(
+                        extension,
+                        "resolveHeaderViewsPlus",
+                        Void.TYPE,
                     ),
                 )
             }

@@ -1505,6 +1505,7 @@ internal class NotificationPanelHooks(
         val oplusHeader = members.oplusHeader ?: return
         installOplusHeaderColorGuard(oplusHeader)
         installOplusHeaderRoundnessReapply(oplusHeader)
+        installOplusHeaderBadgeContextHook(oplusHeader)
         installOplusHeaderContentUpdatedReapply(oplusHeader)
         installOplusHeaderBadgeApplyReapply(oplusHeader)
     }
@@ -1657,6 +1658,9 @@ internal class NotificationPanelHooks(
             }
             // Within a few bytecodes the host asks for this very row's badge drawable
             // (`...getHeaderIconBadgeDrawable(key|pkg)`), so the row is recorded for that lookup.
+            // ColorOS 17.99 moved that lookup into resolveHeaderViewsPlus (which arms the same
+            // ThreadLocal earlier); keep whatever it set instead of clearing it here.
+            val previousBadgeRow = headerBadgeRow.get()
             val rowSbn = wrapper?.let(::statusBarNotificationOfWrapper)
             if (wrapper != null && extension != null) {
                 // Remembered so a row the host left on its raw icon can be handed back to the same
@@ -1686,7 +1690,7 @@ internal class NotificationPanelHooks(
             val result = try {
                 chain.proceed()
             } finally {
-                headerBadgeRow.remove()
+                if (previousBadgeRow != null) headerBadgeRow.set(previousBadgeRow) else headerBadgeRow.remove()
             }
             if (wrapper != null) {
                 try {
@@ -1701,6 +1705,42 @@ internal class NotificationPanelHooks(
                 }
             }
             result
+        }
+    }
+
+    /**
+     * ColorOS 17.99 moved the header badge/avatar composition block out of `updateIconRoundness`
+     * and into `resolveHeaderViewsPlus()`. That method now calls
+     * `getHeaderIconBadgeDrawable(entryKey|pkg)` synchronously at bind time — before any
+     * `updateIconRoundness` call — so [headerBadgeRow] is still empty when
+     * [installHeaderBadgeDrawableHook] runs. The hook then takes its "no row" branch, hands the
+     * host a themed app icon as the finished badge composition, and the host caches and paints
+     * it instead of composing "avatar + badge": WeChat's personal notification loses its sender
+     * photo (2026-12-16 07:35, `无头像行（聚合摘要）已替换为主题图标`,
+     * key `0|com.tencent.mm|-119342453|null|10384|com.tencent.mm`).
+     *
+     * Arming the row context at the entry of `resolveHeaderViewsPlus` restores the old ordering:
+     * the badge lookup sees the notification, `HostAvatarPresence` says `contact-photo`, and the
+     * host goes on to compose the avatar itself. Restores any previous value so an outer armed
+     * context (when this method nests inside another hooked header pass) is not lost.
+     */
+    private fun installOplusHeaderBadgeContextHook(oplusHeader: OplusHeaderMembers) {
+        val method = oplusHeader.resolveHeaderViewsPlus ?: return
+        hooks.install(method, "systemui.panel.header.resolveHeaderViewsPlus") { chain ->
+            val previousBadgeRow = headerBadgeRow.get()
+            val rowSbn = chain.instanceOrNull?.let { extension ->
+                try {
+                    oplusHeader.getBase.invoke(extension)?.let(::statusBarNotificationOfWrapper)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (rowSbn != null) headerBadgeRow.set(rowSbn)
+            try {
+                chain.proceed()
+            } finally {
+                if (previousBadgeRow != null) headerBadgeRow.set(previousBadgeRow) else headerBadgeRow.remove()
+            }
         }
     }
 
