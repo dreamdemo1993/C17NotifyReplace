@@ -1,11 +1,13 @@
 package com.c17.notify.replace.hook.systemui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.service.notification.StatusBarNotification
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -20,6 +22,7 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -88,6 +91,17 @@ internal class FluidCloudHooks(
     @Volatile
     private var hostApplication: Context? = null
 
+    /** 插件通信 Bundle 里带过来的实时通知包名（onLiveNotificationPost 等），给模型缺包名时兜底。 */
+    private val livePackages = LinkedHashMap<String, Long>()
+
+    /** 只有桌面有图标的包才值得换主题图标；系统 UI / 插件自身的包名是模型里的噪声。 */
+    @Volatile
+    private var launcherPackages: Set<String>? = null
+    private val packageValidity = HashMap<String, Boolean>()
+
+    /** 插件数据键诊断去重：同一 method 的同名键只打一次。 */
+    private val seenBundleKeys = HashSet<String>()
+
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -111,7 +125,10 @@ internal class FluidCloudHooks(
         for (method in members.pluginBundles) {
             hooks.install(method, "systemui.fluid_cloud.plugin_bundle") { chain ->
                 val result = chain.proceed()
-                (result as? Bundle)?.let(::probeBundle)
+                (result as? Bundle)?.let { bundle ->
+                    noteLiveNotification(bundle)
+                    probeBundle(bundle)
+                }
                 result
             }
         }
@@ -208,14 +225,19 @@ internal class FluidCloudHooks(
             if (icons.isEmpty()) {
                 // 插件会往里层 View 逐个 addView；只看卡片/胶囊根，避免把诊断日志刷满。
                 if (root.javaClass.simpleName in ROOT_VIEW_NAMES) {
-                    reportSkip(
-                        root,
-                        "没有可见的应用图标控件",
-                        mapOf(
-                            "root" to root.javaClass.simpleName,
-                            "tree" to briefTree(root),
-                        ),
-                    )
+                    val images = describeImageViews(root)
+                    val signature = "没有可见的应用图标控件[$images]"
+                    if (lastSkip[root] != signature) {
+                        lastSkip[root] = signature
+                        report(
+                            "流体云未替换：没有可见的应用图标控件",
+                            mapOf(
+                                "root" to root.javaClass.simpleName,
+                                "tree" to briefTree(root),
+                                "images" to images,
+                            ),
+                        )
+                    }
                 }
                 return
             }
@@ -224,12 +246,19 @@ internal class FluidCloudHooks(
             val context = hostContext() ?: root.context?.applicationContext ?: return
             val skipped = ArrayList<String>(icons.size)
             var replaced = 0
+            // 多图标的胶囊（左/右两个应用）不能拿单个包名去套，只有单图标或卡片才允许实时通知兜底。
+            val allowLiveFallback = icons.size == 1 || root.javaClass.simpleName != "CapsuleView"
             for (icon in icons) {
                 val idName = resourceName(icon, icon.id)
-                val packageName = packageFor(icon)
+                val packageName = packageFor(icon, context, allowLiveFallback)
                 if (packageName == null) {
-                    skipped += "$idName=无包名"
+                    val candidates = candidatePackages(icon)
+                    skipped += "$idName=无包名" + if (candidates.isEmpty()) "" else "(候选:${candidates.joinToString(",")})"
                     dumpAncestorsOnce(icon, root)
+                    continue
+                }
+                if (!isThemeablePackage(context, packageName)) {
+                    skipped += "$packageName=非桌面应用"
                     continue
                 }
                 val drawable = replacementFor(context, packageName, snapshot)
@@ -294,8 +323,11 @@ internal class FluidCloudHooks(
     private fun compensate(view: ImageView, incoming: Drawable) {
         val snapshot = configuration.snapshot
         if (!fluidCloudEnabled(snapshot)) return
-        val packageName = packageFor(view) ?: iconPackages[view] ?: return
         val context = hostContext() ?: view.context?.applicationContext ?: return
+        val packageName = packageFor(view, context, allowLiveFallback = false)
+            ?: iconPackages[view]
+            ?: return
+        if (!isThemeablePackage(context, packageName)) return
         val drawable = replacementFor(context, packageName, snapshot) ?: return
         if (incoming === drawable) return
         iconPackages[view] = packageName
@@ -321,18 +353,17 @@ internal class FluidCloudHooks(
 
     /**
      * 包名取不到时把图标往上几层的字段打出来：模型挂在哪一层、字段叫什么，只能靠这个定位。
-     * 每棵卡片 View 只打一次，避免四次补丁重复刷屏。
+     * 每棵树只打一次；每一层单独一条日志，避免整行超过 logcat 长度上限被截断。
      */
     private fun dumpAncestorsOnce(icon: View, root: View) {
         if (dumpedFields.put(root, true) != null) return
         try {
-            val lines = ArrayList<String>(10)
             var node: View? = icon
             var depth = 0
             while (depth < MODEL_ANCESTORS) {
                 val current = node ?: break
                 val clazz = current.javaClass
-                val fields = ArrayList<String>(8)
+                val fields = ArrayList<String>(MODEL_FIELDS)
                 try {
                     for (field in clazz.declaredFields) {
                         if (Modifier.isStatic(field.modifiers) || fields.size >= MODEL_FIELDS) continue
@@ -345,20 +376,17 @@ internal class FluidCloudHooks(
                     // 插件类字段读不到就跳过这一层，不影响其它层。
                 }
                 val tag = runCatching { current.tag?.toString() }.getOrNull()
-                val summary = buildString {
-                    append(clazz.simpleName)
-                    if (current.id != View.NO_ID) append('#').append(resourceName(current, current.id))
-                    if (!tag.isNullOrEmpty()) append(" tag=").append(tag.take(MODEL_VALUE_LENGTH))
-                    if (fields.isNotEmpty()) append("{").append(fields.joinToString(", ")).append("}")
-                }
-                lines += summary
+                report(
+                    "流体云模型字段 $depth/${root.javaClass.simpleName}",
+                    mapOf(
+                        "cls" to (clazz.name + if (current.id != View.NO_ID) "#${resourceName(current, current.id)}" else ""),
+                        "tag" to tag?.take(MODEL_VALUE_LENGTH),
+                        "fields" to fields.joinToString(", "),
+                    ),
+                )
                 node = current.parent as? View
                 depth++
             }
-            report(
-                "流体云模型字段（未取到包名）",
-                mapOf("root" to root.javaClass.simpleName, "fields" to lines.joinToString(" | ")),
-            )
         } catch (exception: Exception) {
             diagnostics.runtimeFailure(
                 scope = "fluid_cloud:dump_fields",
@@ -367,6 +395,112 @@ internal class FluidCloudHooks(
                 revision = configuration.snapshot.revision,
             )
         }
+    }
+
+    /** 诊断用：列出子树里所有 ImageView 的类名/id/图，确认是不是有没认出来的图标控件。 */
+    private fun describeImageViews(root: View): String {
+        val out = ArrayList<String>(6)
+        fun walk(view: View, depth: Int) {
+            if (out.size >= MAX_IMAGE_PROBES || depth > MAX_NODES) return
+            if (view is ImageView) {
+                val drawable = view.drawable
+                out += buildString {
+                    append(view.javaClass.simpleName)
+                    if (view.id != View.NO_ID) append('#').append(resourceName(view, view.id))
+                    append('=').append(drawable?.javaClass?.simpleName ?: "null")
+                    if (drawable is BitmapDrawable) append(' ').append(drawable.bitmap?.width).append('x').append(drawable.bitmap?.height)
+                    if (view.visibility != View.VISIBLE) append(" vis=").append(view.visibility)
+                }
+            }
+            if (view is ViewGroup && out.size < MAX_IMAGE_PROBES) {
+                for (index in 0 until view.childCount) walk(view.getChildAt(index), depth + 1)
+            }
+        }
+        walk(root, 0)
+        return out.joinToString(" / ")
+    }
+
+    /** 只允许桌面应用（有 launcher 入口的包）当替换源，避免把系统 UI/插件包换成默认图标。 */
+    private fun isThemeablePackage(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        if (packageName == "android" || packageName == "com.android.systemui" ||
+            packageName.startsWith("com.oplus.systemui") || packageName.startsWith("com.oplus.pantanal")
+        ) {
+            return false
+        }
+        synchronized(packageValidity) { packageValidity[packageName]?.let { return it } }
+        val valid = try {
+            val pm = context.packageManager
+            val launcher = launcherPackageSet(context)
+            when {
+                launcher.contains(packageName) -> true
+                pm.getLaunchIntentForPackage(packageName) != null -> true
+                else -> {
+                    // 包可见性受限时 queryIntentActivities 可能不全；第三方应用按非系统包放行。
+                    val info = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
+                    info != null && (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+        synchronized(packageValidity) { packageValidity[packageName] = valid }
+        return valid
+    }
+
+    private fun launcherPackageSet(context: Context): Set<String> {
+        launcherPackages?.let { return it }
+        val set = HashSet<String>()
+        try {
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            for (info in pm.queryIntentActivities(intent, 0)) {
+                info.activityInfo?.packageName?.let { set += it }
+            }
+        } catch (_: Exception) {
+            // 包可见性受限时退到 getLaunchIntentForPackage 逐个判断。
+        }
+        launcherPackages = set
+        return set
+    }
+
+    /** 插件通信里拿到的实时通知包名：给模型里读不出包名的卡片/胶囊兜底。 */
+    private fun noteLiveNotification(bundle: Bundle) {
+        try {
+            val now = android.os.SystemClock.uptimeMillis()
+            val single = runCatching { bundle.get("statusBarNotification") }.getOrNull()
+            if (single is StatusBarNotification) recordLive(single.packageName, now)
+            val list = runCatching {
+                bundle.get("statusBarNotifications") ?: bundle.get("statusBarNotificationList")
+            }.getOrNull()
+            if (list is Iterable<*>) {
+                for (item in list) if (item is StatusBarNotification) recordLive(item.packageName, now)
+            }
+        } catch (_: Exception) {
+            // 数据格式变化不影响主流程
+        }
+    }
+
+    private fun recordLive(packageName: String, now: Long) {
+        synchronized(livePackages) {
+            livePackages[packageName] = now
+            val iterator = livePackages.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (now - entry.value > LIVE_PACKAGE_TTL_MILLIS || livePackages.size > 8) iterator.remove()
+            }
+        }
+    }
+
+    private fun recentSingleLivePackage(context: Context): String? {
+        val now = android.os.SystemClock.uptimeMillis()
+        val snapshot = synchronized(livePackages) {
+            livePackages.entries
+                .filter { now - it.value <= LIVE_PACKAGE_TTL_MILLIS }
+                .map { it.key }
+        }
+        val valid = snapshot.filter { isThemeablePackage(context, it) }.distinct()
+        return if (valid.size == 1) valid.first() else null
     }
 
     /** SystemUI 的 Application：主题图标引擎只在这个上下文里认得出桌面图标。 */
@@ -491,34 +625,56 @@ internal class FluidCloudHooks(
      * 这里不能先查 `iconPackages` 的缓存：插件的卡片 View 是复用的，同一个 View 换一张卡之后
      * 旧包名还留在表里，先查缓存会一直贴错应用。缓存只在解析不出包名时兜底。
      */
-    private fun packageFor(icon: View): String? {
+    private fun packageFor(icon: View, context: Context, allowLiveFallback: Boolean): String? {
         var current: View? = icon
         var depth = 0
         while (current != null && depth < MAX_ANCESTORS) {
-            val packages = packagesOf(current)
-            if (packages.isNotEmpty()) {
-                val index = iconIndexIn(icon, current, packages.size)
-                return packages.getOrElse(index) { packages.last() }
+            val raw = packagesOf(current)
+            if (raw.isNotEmpty()) {
+                val valid = raw.filter { isThemeablePackage(context, it) }.distinct()
+                if (valid.isNotEmpty()) {
+                    val index = iconIndexIn(icon, current, valid.size)
+                    // 两个图标却只解析出一个包名时不硬套：第二个图标留原样比贴错图标好。
+                    return valid.getOrNull(index)
+                }
             }
             current = current.parent as? View
             depth++
         }
+        if (allowLiveFallback) recentSingleLivePackage(context)?.let { return it }
         return iconPackages[icon]
+    }
+
+    /** 诊断：把整条祖先链上读到的原始候选包名都列出来（含被过滤掉的系统包）。 */
+    private fun candidatePackages(icon: View): List<String> {
+        val out = LinkedHashSet<String>()
+        var current: View? = icon
+        var depth = 0
+        while (current != null && depth < MAX_ANCESTORS && out.size < CANDIDATE_LIMIT) {
+            for (pkg in packagesOf(current)) {
+                if (out.size >= CANDIDATE_LIMIT) break
+                out += pkg
+            }
+            current = current.parent as? View
+            depth++
+        }
+        return out.toList()
     }
 
     private fun iconIndexIn(icon: View, ancestor: View, size: Int): Int {
         if (size <= 1) return 0
         val index = collectIconViews(ancestor).indexOfFirst { it === icon }
-        return if (index < 0) 0 else index.coerceAtMost(size - 1)
+        return if (index < 0) 0 else index
     }
 
     /** 模型里的包名只出现在 key 上：`0|com.jingdong.app.mall|935079901|null|10489`。 */
     private fun packagesOf(view: View): List<String> {
         val result = LinkedHashSet<String>()
+        val visited = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         try {
-            harvestFromObject(view, 0, result)
+            harvestFromObject(view, 0, result, visited)
             val tag = view.tag
-            if (tag != null) harvestValue(tag, 0, result)
+            if (tag != null) harvestValue(tag, 0, result, visited)
         } catch (exception: Exception) {
             diagnostics.runtimeFailure(
                 scope = "fluid_cloud:packages",
@@ -530,8 +686,15 @@ internal class FluidCloudHooks(
         return result.toList()
     }
 
-    private fun harvestFromObject(target: Any, depth: Int, out: MutableSet<String>) {
+    private fun harvestFromObject(
+        target: Any,
+        depth: Int,
+        out: MutableSet<String>,
+        visited: MutableSet<Any>,
+    ) {
         if (depth > MAX_MODEL_DEPTH || out.size >= MAX_PACKAGES) return
+        if (visited.size >= MAX_VISITED_OBJECTS) return
+        if (!visited.add(target)) return
         var clazz: Class<*>? = target.javaClass
         var level = 0
         while (clazz != null && level <= MAX_MODEL_SUPER) {
@@ -553,14 +716,19 @@ internal class FluidCloudHooks(
                     out += value
                     continue
                 }
-                harvestValue(value, depth, out)
+                harvestValue(value, depth, out, visited)
             }
             clazz = clazz.superclass
             level++
         }
     }
 
-    private fun harvestValue(value: Any, depth: Int, out: MutableSet<String>) {
+    private fun harvestValue(
+        value: Any,
+        depth: Int,
+        out: MutableSet<String>,
+        visited: MutableSet<Any>,
+    ) {
         when (value) {
             is String -> {
                 collectPackagesFromText(value, out)
@@ -569,7 +737,7 @@ internal class FluidCloudHooks(
 
             is Collection<*> -> {
                 if (depth >= MAX_MODEL_DEPTH) return
-                for (element in value) element?.let { harvestValue(it, depth + 1, out) }
+                for (element in value) element?.let { harvestValue(it, depth + 1, out, visited) }
                 return
             }
 
@@ -582,31 +750,38 @@ internal class FluidCloudHooks(
                         out += element
                         continue
                     }
-                    element?.let { harvestValue(it, depth + 1, out) }
+                    element?.let { harvestValue(it, depth + 1, out, visited) }
                 }
                 return
             }
 
             is Array<*> -> {
                 if (depth >= MAX_MODEL_DEPTH) return
-                for (element in value) element?.let { harvestValue(it, depth + 1, out) }
+                for (element in value) element?.let { harvestValue(it, depth + 1, out, visited) }
                 return
             }
         }
         if (isPlatformClass(value.javaClass.name)) return
         val text = runCatching { value.toString() }.getOrNull()
-        val before = out.size
         if (text != null) collectPackagesFromText(text, out)
-        // 已经在这层拿到包名就不再往下钻，避免模型 ↔ 仓库互相引用绕圈。
-        if (out.size > before || depth >= MAX_MODEL_DEPTH) return
-        harvestFromObject(value, depth + 1, out)
+        // visited 集合防互相引用绕圈；即使 toString 里已有候选，也继续挖字段直到深度上限。
+        if (depth >= MAX_MODEL_DEPTH) return
+        harvestFromObject(value, depth + 1, out, visited)
     }
 
     private fun collectPackagesFromText(text: String, out: MutableSet<String>) {
-        if (!text.contains('|')) return
         for (match in PACKAGE_IN_KEY.findAll(text)) {
             if (out.size >= MAX_PACKAGES) return
             out += match.groupValues[1]
+        }
+        // 模型/URL/序列化串里直接出现的包名（是否桌面应用由 isThemeablePackage 再过滤）。
+        if (text.length <= 2048) {
+            for (match in PACKAGE_TOKEN.findAll(text)) {
+                if (out.size >= MAX_PACKAGES) return
+                val token = match.value
+                if (NOISE_PACKAGE_PREFIXES.any { token.startsWith(it) }) continue
+                out += token
+            }
         }
     }
 
@@ -716,7 +891,7 @@ internal class FluidCloudHooks(
     }
 
     private fun collect(view: View, depth: Int, out: MutableList<String>) {
-        if (out.size >= MAX_NODES) return
+        if (out.size >= TREE_MAX_NODES) return
         out += describe(view, depth)
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) collect(view.getChildAt(index), depth + 1, out)
@@ -750,7 +925,13 @@ internal class FluidCloudHooks(
     private fun probeBundle(bundle: Bundle) {
         if (bundleProbes.incrementAndGet() > MAX_BUNDLE_PROBES) return
         try {
+            val method = runCatching { bundle.get("method")?.toString() }.getOrNull()
             for (key in bundle.keySet().sorted()) {
+                val dedupe = "$method|$key|${bundle.get(key)?.javaClass?.simpleName}"
+                synchronized(seenBundleKeys) {
+                    if (!seenBundleKeys.add(dedupe)) continue
+                    if (seenBundleKeys.size > MAX_BUNDLE_KEYS) return
+                }
                 val value = bundle.get(key)
                 report(
                     "流体云插件数据键 $key",
@@ -820,8 +1001,18 @@ internal class FluidCloudHooks(
         /** 单独的包名形态字符串（model 直接存字段时兜底）。 */
         val PACKAGE_PLAIN = Regex("""^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$""")
 
+        /** 任意字符串里出现的包名样式 token（是否桌面应用稍后由包管理器验证）。 */
+        val PACKAGE_TOKEN = Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+""")
+
         val PLATFORM_PREFIXES = listOf(
             "android.", "androidx.", "java.", "kotlin.", "kotlinx.", "com.airbnb.lottie.", "dalvik.",
+        )
+
+        /** toString 里大量出现插件/框架类名，先剔掉这些噪声，避免把候选列表占满。 */
+        val NOISE_PACKAGE_PREFIXES = listOf(
+            "com.oplus.ule.", "com.oplus.systemui", "com.oplus.pantanal", "com.android.systemui",
+            "com.oplus.framework", "android.", "androidx.", "java.", "kotlin.", "kotlinx.",
+            "dalvik.", "com.airbnb.lottie.",
         )
 
         /** 补丁时间点：插件渲染、重新绑定、动画结束各有延迟，多打几次。 */
@@ -830,23 +1021,30 @@ internal class FluidCloudHooks(
         const val RESCHEDULE_GUARD_MILLIS = 80L
         const val MAX_TRACKED_ROOTS = 160
         const val MAX_ANCESTORS = 12
-        const val MAX_BUNDLE_PROBES = 8
+        const val MAX_BUNDLE_PROBES = 40
+        const val MAX_BUNDLE_KEYS = 60
         const val MAX_PLUGIN_PROBES = 2
         const val MAX_CARD_PROBES = 10
-        const val MAX_PROBE_REPORTS = 160
-        const val MAX_NODES = 80
+        const val MAX_PROBE_REPORTS = 400
+        const val MAX_NODES = 320
+        const val TREE_MAX_NODES = 40
+        const val MAX_IMAGE_PROBES = 20
         const val MAX_ICONS = 4
-        const val MAX_PACKAGES = 4
-        const val MAX_MODEL_DEPTH = 3
-        const val MAX_MODEL_SUPER = 3
+        const val MAX_PACKAGES = 20
+        const val CANDIDATE_LIMIT = 8
+        const val MAX_MODEL_DEPTH = 5
+        const val MAX_MODEL_SUPER = 4
+        const val MAX_VISITED_OBJECTS = 3000
         const val MAX_TEXT_LENGTH = 16
         const val MAX_VALUE_LENGTH = 120
+        /** 实时通知包名兜底的有效时间：卡片的实时通知刚发出来/刚更新。 */
+        const val LIVE_PACKAGE_TTL_MILLIS = 45_000L
 
         /** 诊断用的短输出上限：日志里一行看完，不要整棵树。 */
         const val BRIEF_TREE_NODES = 30
         const val MODEL_ANCESTORS = 12
         const val MODEL_FIELDS = 8
-        const val MODEL_VALUE_LENGTH = 60
+        const val MODEL_VALUE_LENGTH = 40
 
         /** `SeedlingCard` 上的关键 getter（部分带 `$seedling_...` 后缀，按前缀匹配）。 */
         val CARD_GETTERS =
