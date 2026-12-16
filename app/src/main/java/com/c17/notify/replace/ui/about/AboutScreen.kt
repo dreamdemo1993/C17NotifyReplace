@@ -63,7 +63,6 @@ fun AboutScreen(
     onPanelIconReplacementEnabledChange: (Boolean) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean) -> Unit,
     onMediaNotifyIconEnabledChange: (Boolean) -> Unit,
-    onMcsNotifyIconEnabledChange: (Boolean) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean) -> Unit,
     onHostAvatarPriorityEnabledChange: (Boolean) -> Unit,
@@ -93,7 +92,6 @@ fun AboutScreen(
                 onLockScreenCapsuleIconReplacementEnabledChange =
                     onLockScreenCapsuleIconReplacementEnabledChange,
                 onMediaNotifyIconEnabledChange = onMediaNotifyIconEnabledChange,
-                onMcsNotifyIconEnabledChange = onMcsNotifyIconEnabledChange,
                 onOplusPushSpecialHandlingEnabledChange = onOplusPushSpecialHandlingEnabledChange,
                 onPlaceholderIconEnabledChange = onPlaceholderIconEnabledChange,
                 onHostAvatarPriorityEnabledChange = onHostAvatarPriorityEnabledChange,
@@ -128,7 +126,6 @@ private fun SettingsMainScreen(
     onPanelIconReplacementEnabledChange: (Boolean) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean) -> Unit,
     onMediaNotifyIconEnabledChange: (Boolean) -> Unit,
-    onMcsNotifyIconEnabledChange: (Boolean) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean) -> Unit,
     onHostAvatarPriorityEnabledChange: (Boolean) -> Unit,
@@ -178,7 +175,6 @@ private fun SettingsMainScreen(
                             onLockScreenCapsuleIconReplacementEnabledChange =
                                 onLockScreenCapsuleIconReplacementEnabledChange,
                             onMediaNotifyIconEnabledChange = onMediaNotifyIconEnabledChange,
-                            onMcsNotifyIconEnabledChange = onMcsNotifyIconEnabledChange,
                             onOplusPushSpecialHandlingEnabledChange = onOplusPushSpecialHandlingEnabledChange,
                             onPlaceholderIconEnabledChange = onPlaceholderIconEnabledChange,
                         )

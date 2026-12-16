@@ -22,10 +22,8 @@ object RuleStore {
         val placeholderIconEnabled: Boolean = false,
         val lockScreenCapsuleIconReplacementEnabled: Boolean = true,
         val hostAvatarPriorityEnabled: Boolean = true,
-        /** Media notification / media panel / Fluid Cloud icons follow the replacement rule. */
+        /** Media notification / media panel icons follow the replacement rule. */
         val mediaNotifyIconEnabled: Boolean = true,
-        /** Fluid Cloud (Seedling cards in SystemUI + legacy com.heytap.mcs cache) icons follow the replacement rule. */
-        val mcsNotifyIconEnabled: Boolean = true,
         /** Packages whose notifications must keep the avatar ColorOS renders itself. */
         val avatarPriorityPackages: Set<String> = emptySet(),
     )
@@ -47,7 +45,6 @@ object RuleStore {
             panelIconReplacementEnabled = false,
             lockScreenCapsuleIconReplacementEnabled = false,
             mediaNotifyIconEnabled = false,
-            mcsNotifyIconEnabled = false,
         )
 
     data class MirrorSnapshot(
@@ -101,11 +98,8 @@ object RuleStore {
      */
     const val KEY_HOST_AVATAR_PRIORITY_ENABLED = "config.host_avatar_priority_enabled"
 
-    /** Master switch for replacing media notification / media player panel / Fluid Cloud icons. */
+    /** Master switch for replacing media notification / media player panel icons. */
     const val KEY_MEDIA_NOTIFY_ICON_ENABLED = "config.media_notify_icon_enabled"
-
-    /** Master switch for replacing Fluid Cloud (Seedling cards / legacy com.heytap.mcs cache) icons. */
-    const val KEY_MCS_NOTIFY_ICON_ENABLED = "config.mcs_notify_icon_enabled"
 
     /** Previous releases used a wall-clock timestamp as a revision. Read for migration only. */
     const val KEY_CONFIG_UPDATED_AT = "config_updated_at"
@@ -130,6 +124,8 @@ object RuleStore {
         "last_framework_connected_at",
         // Removed with the "icon source" setting; the source is fixed per surface now.
         "config.icon_source_mode",
+        // Removed with the Fluid Cloud feature.
+        "config.mcs_notify_icon_enabled",
     )
 
     private val mutationLock = Any()
@@ -343,10 +339,6 @@ object RuleStore {
         putBoolean(KEY_MEDIA_NOTIFY_ICON_ENABLED, enabled)
     }
 
-    fun setMcsNotifyIconEnabled(enabled: Boolean) = editConfig {
-        putBoolean(KEY_MCS_NOTIFY_ICON_ENABLED, enabled)
-    }
-
     fun setRuleAvatarPriority(packageName: String, enabled: Boolean) = editConfig {
         putBoolean(ruleAvatarPriorityKey(packageName), enabled)
     }
@@ -439,7 +431,6 @@ object RuleStore {
         ),
         hostAvatarPriorityEnabled = values.boolean(KEY_HOST_AVATAR_PRIORITY_ENABLED, true),
         mediaNotifyIconEnabled = values.boolean(KEY_MEDIA_NOTIFY_ICON_ENABLED, true),
-        mcsNotifyIconEnabled = values.boolean(KEY_MCS_NOTIFY_ICON_ENABLED, true),
         avatarPriorityPackages = avatarPriorityPackagesFrom(values),
     )
 
@@ -766,7 +757,6 @@ object RuleStore {
             key == KEY_LOCK_SCREEN_CAPSULE_ICON_REPLACEMENT_ENABLED ||
             key == KEY_HOST_AVATAR_PRIORITY_ENABLED ||
             key == KEY_MEDIA_NOTIFY_ICON_ENABLED ||
-            key == KEY_MCS_NOTIFY_ICON_ENABLED ||
             key.startsWith(KEY_RULE_ENABLED_PREFIX) ||
             key.startsWith(KEY_RULE_ENABLED_ALL_PREFIX) ||
             key.startsWith(KEY_RULE_ICON_SOURCE_PREFIX) ||

@@ -9,7 +9,6 @@ import com.c17.notify.replace.diagnostics.DiagnosticLevel
 import com.c17.notify.replace.diagnostics.Diagnostics
 import com.c17.notify.replace.diagnostics.OccurrencePolicy
 import com.c17.notify.replace.hook.games.GameAssistantRuntime
-import com.c17.notify.replace.hook.mcs.McsRuntime
 import com.c17.notify.replace.hook.systemserver.SystemServerHooks
 import com.c17.notify.replace.hook.systemui.SystemUiRuntime
 import com.c17.notify.replace.rules.RuleStore
@@ -27,7 +26,6 @@ import com.highcapable.yukihookapi.hook.xposed.bridge.event.v101.onModuleLoaded
         "system",
         SystemPackages.SYSTEM_UI,
         SystemPackages.GAME_ASSISTANT,
-        SystemPackages.MCS,
     ],
     staticScope = true,
 )
@@ -87,9 +85,6 @@ object ModuleMain : YukiHookXposedModule {
         loadApp(SystemPackages.GAME_ASSISTANT) {
             if (target == ProcessTarget.GameAssistant && isFirstApplication) installTarget()
         }
-        loadApp(SystemPackages.MCS) {
-            if (target == ProcessTarget.Mcs && isFirstApplication) installTarget()
-        }
     }
 
     private fun PackageParam.installTarget() {
@@ -118,13 +113,6 @@ object ModuleMain : YukiHookXposedModule {
                     processName = processName,
                 ).install(loader)
 
-                ProcessTarget.Mcs -> McsRuntime(
-                    hooks = hooks,
-                    diagnostics = diagnostics,
-                    processName = processName,
-                    openConfigPreferences = openConfigPreferences,
-                ).install(loader)
-
                 ProcessTarget.Ignore -> Unit
             }
         } catch (exception: Exception) {
@@ -143,7 +131,6 @@ internal enum class ProcessTarget(val diagnosticName: String) {
     SystemServer("system_server"),
     SystemUiMain("systemui_main"),
     GameAssistant("games_main"),
-    Mcs("mcs_main"),
     Ignore("ignore"),
 }
 
@@ -154,7 +141,5 @@ internal fun resolveProcessTarget(
     isSystemServer -> ProcessTarget.SystemServer
     processName == SystemPackages.SYSTEM_UI -> ProcessTarget.SystemUiMain
     processName == SystemPackages.GAME_ASSISTANT -> ProcessTarget.GameAssistant
-    processName == SystemPackages.MCS || processName.startsWith("${SystemPackages.MCS}:") ->
-        ProcessTarget.Mcs
     else -> ProcessTarget.Ignore
 }

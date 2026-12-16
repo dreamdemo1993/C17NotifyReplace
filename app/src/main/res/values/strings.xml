@@ -140,7 +140,6 @@
     <string name="label_host_avatar_priority">显示个人头像</string>
     <string name="label_lock_screen_capsule_icon_replacement_enabled">锁屏岛图标优化</string>
     <string name="label_media_notify_icon_enabled">媒体通知图标</string>
-    <string name="label_mcs_notify_icon_enabled">流体云图标</string>
     <string name="label_oplus_push_special_handling_enabled">适配系统推送</string>
     <string name="label_placeholder_icon_enabled">未适配图标占位</string>
     <string name="label_hide_launcher_icon">隐藏桌面图标</string>

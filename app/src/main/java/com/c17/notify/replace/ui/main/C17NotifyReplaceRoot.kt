@@ -31,7 +31,6 @@ fun C17NotifyReplaceRoot(
     onPanelIconReplacementEnabledChange: (Boolean, (String) -> Unit) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean, (String) -> Unit) -> Unit,
     onMediaNotifyIconEnabledChange: (Boolean, (String) -> Unit) -> Unit,
-    onMcsNotifyIconEnabledChange: (Boolean, (String) -> Unit) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean, (String) -> Unit) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean, (String) -> Unit) -> Unit,
     onHostAvatarPriorityEnabledChange: (Boolean, (String) -> Unit) -> Unit,
@@ -104,9 +103,6 @@ fun C17NotifyReplaceRoot(
                     },
                     onMediaNotifyIconEnabledChange = {
                         onMediaNotifyIconEnabledChange(it, ::showSnackbar)
-                    },
-                    onMcsNotifyIconEnabledChange = {
-                        onMcsNotifyIconEnabledChange(it, ::showSnackbar)
                     },
                     onOplusPushSpecialHandlingEnabledChange = {
                         onOplusPushSpecialHandlingEnabledChange(it, ::showSnackbar)

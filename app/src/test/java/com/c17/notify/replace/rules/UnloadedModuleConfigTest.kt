@@ -18,7 +18,6 @@ class UnloadedModuleConfigTest {
         assertFalse(config.panelIconReplacementEnabled)
         assertFalse(config.lockScreenCapsuleIconReplacementEnabled)
         assertFalse(config.mediaNotifyIconEnabled)
-        assertFalse(config.mcsNotifyIconEnabled)
     }
 
     @Test

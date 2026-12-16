@@ -13,7 +13,6 @@ fun ModuleSettingsSection(
     onPanelIconReplacementEnabledChange: (Boolean) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean) -> Unit,
     onMediaNotifyIconEnabledChange: (Boolean) -> Unit,
-    onMcsNotifyIconEnabledChange: (Boolean) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean) -> Unit,
 ) {
@@ -41,12 +40,6 @@ fun ModuleSettingsSection(
         checked = state.config.mediaNotifyIconEnabled,
         enabled = canEditConfig && state.config.panelIconReplacementEnabled,
         onCheckedChange = onMediaNotifyIconEnabledChange,
-    )
-    ToggleComponent(
-        title = stringResource(R.string.label_mcs_notify_icon_enabled),
-        checked = state.config.mcsNotifyIconEnabled,
-        enabled = canEditConfig && state.config.panelIconReplacementEnabled,
-        onCheckedChange = onMcsNotifyIconEnabledChange,
     )
     // The two rule-library options belong to the status bar, whose source is always the rule
     // library, so they stay available instead of following a global source switch.

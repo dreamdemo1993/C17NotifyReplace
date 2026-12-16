@@ -44,7 +44,6 @@ internal class SystemUiRuntime(
         )
         var refreshBridge: NotificationRefreshBridge? = null
         var mediaPanelHooks: MediaPanelHooks? = null
-        var fluidCloudHooks: FluidCloudHooks? = null
 
         // Register before reflection discovery so no committed revision can be missed during setup.
         configuration.start { snapshot ->
@@ -56,11 +55,6 @@ internal class SystemUiRuntime(
             mediaPanelHooks?.let { media ->
                 runPublishedTask(snapshot, "media_panel") {
                     media.refresh()
-                }
-            }
-            fluidCloudHooks?.let { fluid ->
-                runPublishedTask(snapshot, "fluid_cloud") {
-                    fluid.refresh()
                 }
             }
         }
@@ -139,10 +133,7 @@ internal class SystemUiRuntime(
                     themeIcons = themeIcons,
                     members = members,
                     refreshViews = { revision -> refreshBridge?.refresh(revision) },
-                    onThemeChanged = {
-                        mediaPanelHooks?.refresh()
-                        fluidCloudHooks?.refresh()
-                    },
+                    onThemeChanged = { mediaPanelHooks?.refresh() },
                 ).install()
             }
         }
@@ -165,17 +156,6 @@ internal class SystemUiRuntime(
                 configuration = configuration,
                 classLoader = classLoader,
             ).install()
-        }
-
-        installFeature("fluid_cloud") {
-            SystemUiMembers.resolveFluidCloud(classLoader, diagnostics)?.let { members ->
-                fluidCloudHooks = FluidCloudHooks(
-                    hooks = hooks,
-                    diagnostics = diagnostics,
-                    configuration = configuration,
-                    members = members,
-                ).also(FluidCloudHooks::install)
-            }
         }
 
         installFeature("media_panel") {
