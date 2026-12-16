@@ -53,10 +53,15 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          summary=$(grep -E '^e: |error:|Execution failed|FAILURE:' build.log | head -40 || true)
+          summary=$(grep -E '^e: |[Ee]rror:|Execution failed|FAILURE:|Lint found|\.(kt|xml):[0-9]+: ' build.log | head -60 || true)
           if [[ -z "$summary" ]]; then
             summary=$(tail -60 build.log)
           fi
+          lint_report=""
+          if [[ -f app/build/reports/lint-results-release.txt ]]; then
+            lint_report=$(head -60 app/build/reports/lint-results-release.txt)
+          fi
+          summary="${summary}${lint_report:+$'\n\n'"$lint_report"}"
           jq -n --arg title "编译失败" --arg summary "$summary" \
             '{name: "compile-errors", head_sha: env.SHA, status: "completed", conclusion: "failure",
               output: {title: $title, summary: $summary}}' > payload.json
