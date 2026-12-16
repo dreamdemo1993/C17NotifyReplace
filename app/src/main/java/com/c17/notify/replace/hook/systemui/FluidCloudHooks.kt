@@ -31,16 +31,18 @@ import java.util.concurrent.atomic.AtomicInteger
  * 里，运行在 SystemUI 进程内）。所以通知行的 smallIcon / IconManager / 聚合行那一整套链路
  * 完全碰不到它们，只能直接改插件渲染出来的 ImageView。
  *
- * 插件侧的实测结构（ColorOS 17 日志确认）：
- * - 胶囊 `CapsuleView`：`#capsule > left_section/right_section > ... > CustomLottieView#img_primary`
- * - 卡片 `CardView`：`#section_info > ... > FrameLayout#icon_container > CustomLottieView#img_primary`
+ * 插件侧实测结构（ColorOS 17.0.2 日志确认）：
+ * - 新模块化卡片 `CardView#seeding_card_view`：
+ *   `ModularCenterCommonLayout > FrameLayout#d1_slot > CrossFadeViewSwitcher#container_image_d1 > ImageView`
+ *   图标不再叫 `img_primary`，而是 `container_image_d*` 容器里的 ImageView。
+ * - 旧卡片：`#section_info > ... > FrameLayout#icon_container > CustomLottieView#img_primary`
  * - 媒体卡：`#header_container > OplusLottieAnimationView#img_top_right_icon`（真图在位图子 View 上）
+ * - 胶囊 `CapsuleView`：`#capsule > ... > CustomLottieView#img_primary`，或 `CircleImageView`
  *
  * 图标控件本身不带包名，包名只存在于同一棵 View 上挂的模型对象里，形如
  * `CapsuleModel(key='0|com.jingdong.app.mall|935079901|null|10489')` /
- * `ViewItem: {key: 0|<pkg>|...}`，所以包名从模型 toString（以及 View.tag）里的 key 解析。
- * 图标控件是 `android.widget.ImageView` 子类（`CustomLottieView < com.airbnb.lottie.a <
- * ... < ImageView`），因此可以像普通 ImageView 一样 `setImageDrawable`。
+ * `ViewItem: {key: 0|<pkg>|...}`，字段 `packageName` 之类也会兜底读取，所以包名从模型
+ * toString（以及 View.tag）里的 key 解析。
  */
 internal class FluidCloudHooks(
     private val hooks: HookRegistrar,
@@ -64,7 +66,13 @@ internal class FluidCloudHooks(
     /** 图标 View → 它所属应用。插件重绑时优先重新解析，解析不出才用这张表兜底。 */
     private val iconPackages = Collections.synchronizedMap(WeakHashMap<View, String>())
 
+    /** 已经确认属于流体云卡片的图标 View，框架 ImageView.setImageDrawable 只对这些做补偿。 */
+    private val trackedIcons = Collections.synchronizedSet(
+        Collections.newSetFromMap(WeakHashMap<ImageView, Boolean>()),
+    )
+
     private val loggedPackages = Collections.synchronizedMap(WeakHashMap<View, String>())
+    private val lastSkip = Collections.synchronizedMap(WeakHashMap<View, String>())
     private val dumpedFields = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     /** 图标控件类的 `setImageDrawable` 只挂一次。 */
@@ -98,6 +106,8 @@ internal class FluidCloudHooks(
             }
         }
 
+        installFrameworkDrawableHook()
+
         for (method in members.pluginBundles) {
             hooks.install(method, "systemui.fluid_cloud.plugin_bundle") { chain ->
                 val result = chain.proceed()
@@ -120,6 +130,31 @@ internal class FluidCloudHooks(
                 probeCard(method.name, chain.args)
                 result
             }
+        }
+    }
+
+    /**
+     * 新卡片里换图标的是 `CrossFadeViewSwitcher` 内部普通的 `android.widget.ImageView`，
+     * 没有插件子类可以挂，只能挂框架的 `setImageDrawable`。SystemUI 里所有图片都会走这里，
+     * 所以用 trackedIcons 这张弱表做过滤：只有已经识别成流体云图标的 View 才处理。
+     */
+    private fun installFrameworkDrawableHook() {
+        val method: Method = try {
+            ImageView::class.java.getMethod("setImageDrawable", Drawable::class.java)
+        } catch (_: NoSuchMethodException) {
+            return
+        }
+        hooks.install(method, "systemui.fluid_cloud.framework_drawable") { chain ->
+            val result = chain.proceed()
+            val view = chain.instanceOrNull as? ImageView
+            if (view != null && applying.get() != true && trackedIcons.contains(view)) {
+                val incoming = chain.args.getOrNull(0)
+                // 插件清空图标（传 null）时不要补：那是卡片正在收起，补上会闪出一个图标。
+                if (incoming is Drawable) {
+                    compensate(view, incoming)
+                }
+            }
+            result
         }
     }
 
@@ -174,6 +209,7 @@ internal class FluidCloudHooks(
                 // 插件会往里层 View 逐个 addView；只看卡片/胶囊根，避免把诊断日志刷满。
                 if (root.javaClass.simpleName in ROOT_VIEW_NAMES) {
                     reportSkip(
+                        root,
                         "没有可见的应用图标控件",
                         mapOf(
                             "root" to root.javaClass.simpleName,
@@ -201,13 +237,20 @@ internal class FluidCloudHooks(
                     skipped += "$packageName=无主题图标"
                     continue
                 }
-                iconPackages[icon] = packageName
-                hookIconClass(icon)
-                if (icon.drawable === drawable) {
+                val targets = iconTargets(icon)
+                var applied = false
+                for (target in targets) {
+                    iconPackages[target] = packageName
+                    trackedIcons.add(target)
+                    hookIconClass(target)
+                    if (target.drawable === drawable) continue
+                    setIconDrawable(target, drawable)
+                    applied = true
+                }
+                if (!applied) {
                     skipped += "$packageName=已是主题图标"
                     continue
                 }
-                setIconDrawable(icon, drawable)
                 replaced++
                 val previous = loggedPackages[icon]
                 if (previous != packageName) {
@@ -228,6 +271,7 @@ internal class FluidCloudHooks(
             }
             if (skipped.isNotEmpty()) {
                 reportSkip(
+                    root,
                     "图标跳过：${skipped.joinToString("，")}",
                     mapOf(
                         "root" to root.javaClass.simpleName,
@@ -246,14 +290,27 @@ internal class FluidCloudHooks(
         }
     }
 
+    /** 插件重绑把原图盖回来时，重新贴主题图标。 */
+    private fun compensate(view: ImageView, incoming: Drawable) {
+        val snapshot = configuration.snapshot
+        if (!fluidCloudEnabled(snapshot)) return
+        val packageName = packageFor(view) ?: iconPackages[view] ?: return
+        val context = hostContext() ?: view.context?.applicationContext ?: return
+        val drawable = replacementFor(context, packageName, snapshot) ?: return
+        if (incoming === drawable) return
+        iconPackages[view] = packageName
+        setIconDrawable(view, drawable)
+    }
+
     private fun fluidCloudEnabled(snapshot: RuntimeSnapshot): Boolean =
         snapshot.config.panelIconReplacementEnabled &&
             snapshot.config.mcsNotifyIconEnabled &&
             snapshot.resolver.panelThemeIconsEnabled()
 
-    /** 替换没发生时要能从日志看出卡在哪一步，否则只能靠猜。 */
-    private fun reportSkip(reason: String, extra: Map<String, Any?> = emptyMap()) {
-        report("流体云未替换：$reason", extra)
+    /** 替换没发生时要能从日志看出卡在哪一步，否则只能靠猜。同一棵根同一原因只打一次。 */
+    private fun reportSkip(root: View, reason: String, extra: Map<String, Any?> = emptyMap()) {
+        if (lastSkip.put(root, reason) == reason) return
+        report("流体云未替换：$reason", extra + ("root" to root.javaClass.simpleName))
     }
 
     private fun briefTree(root: View): String {
@@ -269,10 +326,10 @@ internal class FluidCloudHooks(
     private fun dumpAncestorsOnce(icon: View, root: View) {
         if (dumpedFields.put(root, true) != null) return
         try {
-            val lines = ArrayList<String>(5)
+            val lines = ArrayList<String>(10)
             var node: View? = icon
             var depth = 0
-            while (depth < MODEL_ANCESTORS && lines.size < MODEL_ANCESTORS) {
+            while (depth < MODEL_ANCESTORS) {
                 val current = node ?: break
                 val clazz = current.javaClass
                 val fields = ArrayList<String>(8)
@@ -287,7 +344,14 @@ internal class FluidCloudHooks(
                 } catch (_: Exception) {
                     // 插件类字段读不到就跳过这一层，不影响其它层。
                 }
-                if (fields.isNotEmpty()) lines += "${clazz.simpleName}{${fields.joinToString(", ")}}"
+                val tag = runCatching { current.tag?.toString() }.getOrNull()
+                val summary = buildString {
+                    append(clazz.simpleName)
+                    if (current.id != View.NO_ID) append('#').append(resourceName(current, current.id))
+                    if (!tag.isNullOrEmpty()) append(" tag=").append(tag.take(MODEL_VALUE_LENGTH))
+                    if (fields.isNotEmpty()) append("{").append(fields.joinToString(", ")).append("}")
+                }
+                lines += summary
                 node = current.parent as? View
                 depth++
             }
@@ -324,10 +388,7 @@ internal class FluidCloudHooks(
         if (applying.get() == true) return
         applying.set(true)
         try {
-            for (target in iconTargets(icon)) {
-                if (target.drawable === drawable) continue
-                target.setImageDrawable(drawable)
-            }
+            if (icon.drawable !== drawable) icon.setImageDrawable(drawable)
         } catch (exception: Exception) {
             diagnostics.runtimeFailure(
                 scope = "fluid_cloud:set_drawable",
@@ -342,7 +403,8 @@ internal class FluidCloudHooks(
 
     /**
      * 媒体卡的 `img_top_right_icon` 是包了一层的 Lottie 容器，真图挂在它的位图子 View 上，
-     * 所以这类控件连里面的第一个 ImageView 一起写；其余（img_primary 等）只写自己。
+     * 所以这类控件连里面的第一个 ImageView 一起写；其余（img_primary、container_image_* 里
+     * 的 ImageView 等）只写自己。
      */
     private fun iconTargets(icon: ImageView): List<ImageView> {
         val idName = resourceName(icon, icon.id)
@@ -380,29 +442,15 @@ internal class FluidCloudHooks(
             return
         }
         // 只有插件自己（或 Lottie 包装类）重写了 setImageDrawable 才值得挂；挂到框架的
-        // ImageView.setImageDrawable 会把整个 SystemUI 的图片加载都拖进来。
+        // ImageView.setImageDrawable 会重复命中 framework_drawable 钩子。
         val declaring = method.declaringClass.name
         if (declaring == "android.widget.ImageView" || declaring == "android.view.View") return
         hooks.install(method, "systemui.fluid_cloud.icon_drawable") { chain ->
             val result = chain.proceed()
             val view = chain.instanceOrNull as? ImageView
-            if (view != null && applying.get() != true && resourceName(view, view.id) in ICON_IDS) {
+            if (view != null && applying.get() != true && trackedIcons.contains(view)) {
                 val incoming = chain.args.getOrNull(0)
-                // 插件清空图标（传 null）时不要补：那是卡片正在收起，补上会闪出一个图标。
-                if (incoming is Drawable) {
-                    val snapshot = configuration.snapshot
-                    if (fluidCloudEnabled(snapshot)) {
-                        val packageName = packageFor(view) ?: iconPackages[view]
-                        val context = hostContext() ?: view.context?.applicationContext
-                        if (packageName != null && context != null) {
-                            val drawable = replacementFor(context, packageName, snapshot)
-                            if (drawable != null && incoming !== drawable) {
-                                iconPackages[view] = packageName
-                                setIconDrawable(view, drawable)
-                            }
-                        }
-                    }
-                }
+                if (incoming is Drawable) compensate(view, incoming)
             }
             result
         }
@@ -492,8 +540,19 @@ internal class FluidCloudHooks(
                 if (out.size >= MAX_PACKAGES) return
                 if (Modifier.isStatic(field.modifiers)) continue
                 if (field.type.isPrimitive) continue
-                if (isPlatformClass(field.type.name)) continue
+                // String / 集合 / Map / 数组虽然是平台类型，但模型里的包名经常就放在这些字段里，
+                // 不能像其它平台对象那样直接跳过。
+                val fieldType = field.type
+                val traversable = fieldType == String::class.java ||
+                    Collection::class.java.isAssignableFrom(fieldType) ||
+                    Map::class.java.isAssignableFrom(fieldType) ||
+                    fieldType.isArray
+                if (!traversable && isPlatformClass(fieldType.name)) continue
                 val value = readField(field, target) ?: continue
+                if (value is String && PACKAGE_FIELD_NAMES.matches(field.name) && looksLikePackage(value)) {
+                    out += value
+                    continue
+                }
                 harvestValue(value, depth, out)
             }
             clazz = clazz.superclass
@@ -516,7 +575,15 @@ internal class FluidCloudHooks(
 
             is Map<*, *> -> {
                 if (depth >= MAX_MODEL_DEPTH) return
-                for (element in value.values) element?.let { harvestValue(it, depth + 1, out) }
+                for ((key, element) in value) {
+                    if (key is String && PACKAGE_FIELD_NAMES.matches(key) &&
+                        element is String && looksLikePackage(element)
+                    ) {
+                        out += element
+                        continue
+                    }
+                    element?.let { harvestValue(it, depth + 1, out) }
+                }
                 return
             }
 
@@ -543,6 +610,12 @@ internal class FluidCloudHooks(
         }
     }
 
+    private fun looksLikePackage(value: String): Boolean =
+        value.length in 3..80 &&
+            PACKAGE_PLAIN.matches(value) &&
+            PLATFORM_PREFIXES.none { value.startsWith(it) } &&
+            !value.contains("oplus.systemui.plugins")
+
     private fun readField(field: Field, target: Any): Any? = try {
         field.isAccessible = true
         field.get(target)
@@ -552,20 +625,38 @@ internal class FluidCloudHooks(
 
     private fun isPlatformClass(name: String): Boolean = PLATFORM_PREFIXES.any { name.startsWith(it) }
 
-    /** 图标控件：id 是流体云约定的那几个名字，且当前真的在显示（可见或已经有图）。 */
+    /**
+     * 图标控件：
+     * 1. 旧模板的固定 id（img_primary 等）；
+     * 2. 新模块化卡片里 `container_image_*` / `CrossFade*` 容器内部的 ImageView；
+     * 3. 胶囊里的 CircleImageView（无 id，按类名认）。
+     * 只收当前真的在显示（可见或已经有图）的控件。
+     */
     private fun collectIconViews(root: View): List<ImageView> {
-        val result = ArrayList<ImageView>(2)
-        fun walk(view: View, depth: Int) {
+        val result = LinkedHashSet<ImageView>()
+        fun walk(view: View, depth: Int, inContainer: Boolean) {
             if (depth > MAX_NODES || result.size >= MAX_ICONS) return
-            if (view is ImageView && resourceName(view, view.id) in ICON_IDS &&
-                (view.visibility == View.VISIBLE || view.drawable != null)
-            ) {
-                result += view
+            val container = inContainer || isIconContainer(view)
+            if (view is ImageView) {
+                val idName = resourceName(view, view.id)
+                val circle = view.javaClass.simpleName.contains("CircleImage", ignoreCase = true)
+                val candidate = idName in ICON_IDS || container || (circle && view.drawable != null)
+                if (candidate && (view.visibility == View.VISIBLE || view.drawable != null)) {
+                    result += view
+                }
             }
-            if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index), depth + 1)
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) walk(view.getChildAt(index), depth + 1, container)
+            }
         }
-        walk(root, 0)
-        return result
+        walk(root, 0, false)
+        return result.toList()
+    }
+
+    private fun isIconContainer(view: View): Boolean {
+        val name = resourceName(view, view.id)
+        return name.startsWith("container_image") ||
+            view.javaClass.simpleName.contains("CrossFade", ignoreCase = true)
     }
 
     // ------------------------------------------------------------------ 探测
@@ -723,6 +814,12 @@ internal class FluidCloudHooks(
         /** 卡片模型的 key：`0|<pkg>|<id>|null|<n>`，包名一定带点。 */
         val PACKAGE_IN_KEY = Regex("""\|([A-Za-z][A-Za-z0-9_]*\.(?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+)\|""")
 
+        /** 模型字段 / extras 键里常见的包名字段名。 */
+        val PACKAGE_FIELD_NAMES = Regex("""(?i)^(package|pkg|pkn|packageName|appPackageName|clientPackageName?)$""")
+
+        /** 单独的包名形态字符串（model 直接存字段时兜底）。 */
+        val PACKAGE_PLAIN = Regex("""^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$""")
+
         val PLATFORM_PREFIXES = listOf(
             "android.", "androidx.", "java.", "kotlin.", "kotlinx.", "com.airbnb.lottie.", "dalvik.",
         )
@@ -732,13 +829,13 @@ internal class FluidCloudHooks(
 
         const val RESCHEDULE_GUARD_MILLIS = 80L
         const val MAX_TRACKED_ROOTS = 160
-        const val MAX_ANCESTORS = 10
+        const val MAX_ANCESTORS = 12
         const val MAX_BUNDLE_PROBES = 8
         const val MAX_PLUGIN_PROBES = 2
         const val MAX_CARD_PROBES = 10
-        const val MAX_PROBE_REPORTS = 40
-        const val MAX_NODES = 60
-        const val MAX_ICONS = 3
+        const val MAX_PROBE_REPORTS = 160
+        const val MAX_NODES = 80
+        const val MAX_ICONS = 4
         const val MAX_PACKAGES = 4
         const val MAX_MODEL_DEPTH = 3
         const val MAX_MODEL_SUPER = 3
@@ -746,8 +843,8 @@ internal class FluidCloudHooks(
         const val MAX_VALUE_LENGTH = 120
 
         /** 诊断用的短输出上限：日志里一行看完，不要整棵树。 */
-        const val BRIEF_TREE_NODES = 12
-        const val MODEL_ANCESTORS = 5
+        const val BRIEF_TREE_NODES = 30
+        const val MODEL_ANCESTORS = 12
         const val MODEL_FIELDS = 8
         const val MODEL_VALUE_LENGTH = 60
 
