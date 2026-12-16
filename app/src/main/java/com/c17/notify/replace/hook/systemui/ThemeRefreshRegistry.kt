@@ -2,6 +2,7 @@ package com.c17.notify.replace.hook.systemui
 
 import com.c17.notify.replace.diagnostics.Diagnostics
 import com.c17.notify.replace.hook.reflect.Reflection
+import com.c17.notify.replace.hook.runtimeFailure
 
 /**
  * Rebuilds icons that SystemUI caches on `NotificationEntry` (status bar, AOD, lock-screen list)

@@ -8,7 +8,9 @@ import android.view.View
 import android.widget.ImageView
 import com.c17.notify.replace.diagnostics.Diagnostics
 import com.c17.notify.replace.hook.HookRegistrar
+import com.c17.notify.replace.hook.memberMissing
 import com.c17.notify.replace.hook.reflect.Reflection
+import com.c17.notify.replace.hook.runtimeFailure
 
 /**
  * ColorOS 16+ renders conversation (MessagingStyle) notifications with
