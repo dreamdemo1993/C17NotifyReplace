@@ -24,7 +24,7 @@ object RuleStore {
         val hostAvatarPriorityEnabled: Boolean = true,
         /** Media notification / media panel / Fluid Cloud icons follow the replacement rule. */
         val mediaNotifyIconEnabled: Boolean = true,
-        /** Fluid Cloud (com.heytap.mcs) cached app icon files are rewritten by the module. */
+        /** Fluid Cloud (Seedling cards in SystemUI + legacy com.heytap.mcs cache) icons follow the replacement rule. */
         val mcsNotifyIconEnabled: Boolean = true,
         /** Packages whose notifications must keep the avatar ColorOS renders itself. */
         val avatarPriorityPackages: Set<String> = emptySet(),
@@ -104,7 +104,7 @@ object RuleStore {
     /** Master switch for replacing media notification / media player panel / Fluid Cloud icons. */
     const val KEY_MEDIA_NOTIFY_ICON_ENABLED = "config.media_notify_icon_enabled"
 
-    /** Master switch for rewriting Fluid Cloud (com.heytap.mcs) cached app icon files. */
+    /** Master switch for replacing Fluid Cloud (Seedling cards / legacy com.heytap.mcs cache) icons. */
     const val KEY_MCS_NOTIFY_ICON_ENABLED = "config.mcs_notify_icon_enabled"
 
     /** Previous releases used a wall-clock timestamp as a revision. Read for migration only. */

@@ -142,6 +142,9 @@ private val TRACED_EVENTS = setOf(
     DiagnosticEvent.HostAvatarReplace,
     DiagnosticEvent.IconReapplied,
     DiagnosticEvent.PackageIconResolved,
+    // ColorOS 17 Fluid Cloud cards live inside the Seedling plugin: one line per skip reason is
+    // the only way to tell which step (plugin view, icon control, package name, theme asset) failed.
+    DiagnosticEvent.FluidCloudProbe,
     // Rate-limited to one line per reason per minute, and the only record that tells "the row was
     // never reached" apart from "we wrote and the host took the icon back".
     DiagnosticEvent.PanelRowSkipped,
