@@ -75,6 +75,8 @@ class HomeActivity : ComponentActivity() {
                     onPanelIconReplacementEnabledChange = ::setPanelIconReplacementEnabled,
                     onLockScreenCapsuleIconReplacementEnabledChange =
                         ::setLockScreenCapsuleIconReplacementEnabled,
+                    onMediaNotifyIconEnabledChange = ::setMediaNotifyIconEnabled,
+                    onMcsNotifyIconEnabledChange = ::setMcsNotifyIconEnabled,
                     onOplusPushSpecialHandlingEnabledChange = ::setOplusPushSpecialHandlingEnabled,
                     onPlaceholderIconEnabledChange = ::setPlaceholderIconEnabled,
                     onHostAvatarPriorityEnabledChange = ::setHostAvatarPriorityEnabled,
@@ -163,6 +165,16 @@ class HomeActivity : ComponentActivity() {
     private fun setOplusPushSpecialHandlingEnabled(enabled: Boolean, onShowMessage: (String) -> Unit) {
         val service = requireFrameworkService(onShowMessage) ?: return
         updateConfig(service, onShowMessage) { RuleStore.setOplusPushSpecialHandlingEnabled(enabled) }
+    }
+
+    private fun setMediaNotifyIconEnabled(enabled: Boolean, onShowMessage: (String) -> Unit) {
+        val service = requireFrameworkService(onShowMessage) ?: return
+        updateConfig(service, onShowMessage) { RuleStore.setMediaNotifyIconEnabled(enabled) }
+    }
+
+    private fun setMcsNotifyIconEnabled(enabled: Boolean, onShowMessage: (String) -> Unit) {
+        val service = requireFrameworkService(onShowMessage) ?: return
+        updateConfig(service, onShowMessage) { RuleStore.setMcsNotifyIconEnabled(enabled) }
     }
 
     private fun setPlaceholderIconEnabled(enabled: Boolean, onShowMessage: (String) -> Unit) {

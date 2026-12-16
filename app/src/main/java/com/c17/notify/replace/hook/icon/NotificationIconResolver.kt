@@ -90,6 +90,13 @@ internal class NotificationIconResolver(
     fun panelThemeIconsEnabled(): Boolean =
         NotificationIconPolicy.shouldResolveTheme(policyConfig, IconSurface.Panel)
 
+    fun shouldProcessPanelNotification(context: Context, sbn: StatusBarNotification): Boolean =
+        NotificationIconPolicy.shouldProcessPanel(
+            config = policyConfig,
+            isMediaNotification = sbn.isMediaNotification(context),
+            isOplusPush = sbn.isOplusPush(),
+        )
+
     /**
      * Builds the "avatar + badge" picture with the host's own composer.
      *
@@ -243,7 +250,7 @@ internal class NotificationIconResolver(
         if (
             !NotificationIconPolicy.shouldProcessPanel(
                 config = policyConfig,
-                isMediaNotification = sbn.isMediaNotification(),
+                isMediaNotification = sbn.isMediaNotification(context),
                 isOplusPush = sbn.isOplusPush(),
             )
         ) return@resolveOrFallback null
@@ -292,7 +299,7 @@ internal class NotificationIconResolver(
         if (
             !NotificationIconPolicy.shouldProcessPanel(
                 config = policyConfig,
-                isMediaNotification = sbn.isMediaNotification(),
+                isMediaNotification = sbn.isMediaNotification(context),
                 isOplusPush = sbn.isOplusPush(),
             )
         ) return@resolveOrFallback null
@@ -564,9 +571,11 @@ internal class NotificationIconResolver(
     private fun StatusBarNotification.isOplusPush(): Boolean =
         opPkg == SYSTEM_FRAMEWORK_PACKAGE && opPkg != packageName
 
-    private fun StatusBarNotification.isMediaNotification(): Boolean {
+    private fun StatusBarNotification.isMediaNotification(context: Context): Boolean {
         if (notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) return true
-        return notification.category == Notification.CATEGORY_TRANSPORT
+        if (notification.category == Notification.CATEGORY_TRANSPORT) return true
+        if (MediaNotificationDetector.isMediaNotificationAosp(notification)) return true
+        return MediaNotificationDetector.hasActiveMediaSession(context, packageName, notification)
     }
 
     private fun NotificationIconMaskCompatibility.toPolicyCompatibility(): OriginalIconCompatibility =
@@ -589,6 +598,7 @@ internal class NotificationIconResolver(
         placeholderEnabled = placeholderIconEnabled,
         hostAvatarPriorityEnabled = hostAvatarPriorityEnabled,
         avatarPriorityPackages = avatarPriorityPackages,
+        mediaNotifyEnabled = mediaNotifyIconEnabled,
     )
 
     private companion object {

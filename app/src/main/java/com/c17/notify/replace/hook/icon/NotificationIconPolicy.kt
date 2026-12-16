@@ -26,6 +26,8 @@ internal data class IconPolicyConfig(
     val placeholderEnabled: Boolean,
     val hostAvatarPriorityEnabled: Boolean,
     val avatarPriorityPackages: Set<String>,
+    /** When enabled, media notifications / media panels are themed like ordinary rows. */
+    val mediaNotifyEnabled: Boolean = true,
 )
 
 internal enum class RuleReplacement {
@@ -64,7 +66,7 @@ internal object NotificationIconPolicy {
         isOplusPush: Boolean,
     ): Boolean =
         config.panelEnabled &&
-            !isMediaNotification &&
+            (!isMediaNotification || config.mediaNotifyEnabled) &&
             !shouldKeepHostDefault(config, IconSurface.Panel, isOplusPush)
 
     fun shouldResolveTheme(

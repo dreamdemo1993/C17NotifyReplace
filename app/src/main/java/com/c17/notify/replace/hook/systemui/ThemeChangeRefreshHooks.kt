@@ -34,6 +34,8 @@ internal class ThemeChangeRefreshHooks(
     private val members: ThemeChangeMembers,
     /** Rebinds the visible notification views; supplied by `SystemUiRuntime`. */
     private val refreshViews: (Long) -> Unit,
+    /** Re-renders the media panels / Fluid Cloud surfaces that also hold an app icon. */
+    private val onThemeChanged: () -> Unit = {},
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -113,6 +115,17 @@ internal class ThemeChangeRefreshHooks(
                 revision = snapshot.revision,
             )
             return
+        }
+        ThemeRefreshRegistry.refreshEntryIcons(diagnostics, snapshot.revision)
+        try {
+            onThemeChanged()
+        } catch (exception: Exception) {
+            diagnostics.runtimeFailure(
+                scope = "theme_change:media_panel",
+                message = "主题切换后刷新媒体面板图标失败，等待自然重绑",
+                cause = exception,
+                revision = snapshot.revision,
+            )
         }
         diagnostics.report(
             level = DiagnosticLevel.Debug,

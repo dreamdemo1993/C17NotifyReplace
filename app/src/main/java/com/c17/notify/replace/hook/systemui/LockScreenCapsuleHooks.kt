@@ -47,16 +47,19 @@ internal class LockScreenCapsuleHooks(
         for (ctor in members.notificationIconDataCtors) {
             hooks.install(ctor, "systemui.lockscreen.capsule.notificationIconData") { chain ->
                 if (!lockScreenCapsuleEnabled()) return@install chain.proceed()
-                if (isMediaPlayerArg(chain.args.getOrNull(7))) return@install chain.proceed()
                 val context = appContext() ?: return@install chain.proceed()
+                val isMediaArg = isMediaPlayerArg(chain.args.getOrNull(7))
+                if (isMediaArg && !configuration.snapshot.config.mediaNotifyIconEnabled) {
+                    return@install chain.proceed()
+                }
                 // Chain.getArgs() is immutable; collect the replacements and hand them to proceed().
                 var patchedArgs: Array<Any?>? = null
                 patchNotificationIconData(
                     context = context,
                     iconData = null,
-                    key = chain.args.getOrNull(0) as? String,
+                    key = null,
                     packageName = chain.args.getOrNull(1) as? String,
-                    entry = chain.args.getOrNull(6),
+                    entry = if (isMediaArg) null else chain.args.getOrNull(6),
                     onPatched = { drawable, icon ->
                         patchedArgs = chain.args.toTypedArray().also {
                             it[2] = drawable

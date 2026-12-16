@@ -62,6 +62,8 @@ fun AboutScreen(
     onRulesEnabledChange: (Boolean) -> Unit,
     onPanelIconReplacementEnabledChange: (Boolean) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean) -> Unit,
+    onMediaNotifyIconEnabledChange: (Boolean) -> Unit,
+    onMcsNotifyIconEnabledChange: (Boolean) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean) -> Unit,
     onHostAvatarPriorityEnabledChange: (Boolean) -> Unit,
@@ -90,6 +92,8 @@ fun AboutScreen(
                 onPanelIconReplacementEnabledChange = onPanelIconReplacementEnabledChange,
                 onLockScreenCapsuleIconReplacementEnabledChange =
                     onLockScreenCapsuleIconReplacementEnabledChange,
+                onMediaNotifyIconEnabledChange = onMediaNotifyIconEnabledChange,
+                onMcsNotifyIconEnabledChange = onMcsNotifyIconEnabledChange,
                 onOplusPushSpecialHandlingEnabledChange = onOplusPushSpecialHandlingEnabledChange,
                 onPlaceholderIconEnabledChange = onPlaceholderIconEnabledChange,
                 onHostAvatarPriorityEnabledChange = onHostAvatarPriorityEnabledChange,
@@ -123,6 +127,8 @@ private fun SettingsMainScreen(
     onRulesEnabledChange: (Boolean) -> Unit,
     onPanelIconReplacementEnabledChange: (Boolean) -> Unit,
     onLockScreenCapsuleIconReplacementEnabledChange: (Boolean) -> Unit,
+    onMediaNotifyIconEnabledChange: (Boolean) -> Unit,
+    onMcsNotifyIconEnabledChange: (Boolean) -> Unit,
     onOplusPushSpecialHandlingEnabledChange: (Boolean) -> Unit,
     onPlaceholderIconEnabledChange: (Boolean) -> Unit,
     onHostAvatarPriorityEnabledChange: (Boolean) -> Unit,
@@ -171,6 +177,8 @@ private fun SettingsMainScreen(
                             onPanelIconReplacementEnabledChange = onPanelIconReplacementEnabledChange,
                             onLockScreenCapsuleIconReplacementEnabledChange =
                                 onLockScreenCapsuleIconReplacementEnabledChange,
+                            onMediaNotifyIconEnabledChange = onMediaNotifyIconEnabledChange,
+                            onMcsNotifyIconEnabledChange = onMcsNotifyIconEnabledChange,
                             onOplusPushSpecialHandlingEnabledChange = onOplusPushSpecialHandlingEnabledChange,
                             onPlaceholderIconEnabledChange = onPlaceholderIconEnabledChange,
                         )

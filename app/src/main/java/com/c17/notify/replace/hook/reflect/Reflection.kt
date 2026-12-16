@@ -12,7 +12,10 @@ internal object Reflection {
         onMissing: (Throwable) -> Unit,
     ): Class<*>? = try {
         Class.forName(name, false, classLoader)
-    } catch (exception: ClassNotFoundException) {
+    } catch (exception: Throwable) {
+        // A wrong class-loader or a half-linked vendor class can fail with LinkageError /
+        // ExceptionInInitializerError rather than ClassNotFoundException; one optional class must
+        // still only disable its own feature instead of aborting the whole hook set.
         onMissing(exception)
         null
     }

@@ -94,6 +94,7 @@ internal class StatusBarHooks(
             val snapshot = configuration.snapshot
             val notificationEntry = chain.args.getOrNull(0) ?: return@install statusBarIcon
             val iconManager = chain.instanceOrNull ?: return@install statusBarIcon
+            ThemeRefreshRegistry.attachIconManager(iconManager)
             try {
                 if (
                     members.statusBarIconType.get(statusBarIcon) ===

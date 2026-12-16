@@ -6,6 +6,9 @@ object SystemPackages {
 
     /** OPPO game assistant: draws its own dock, "弹幕" and message box over the running game. */
     const val GAME_ASSISTANT = "com.oplus.games"
+
+    /** Fluid Cloud media content service: renders Liquid Cloud app icons into its own cache. */
+    const val MCS = "com.heytap.mcs"
 }
 
 object ModuleInfo {

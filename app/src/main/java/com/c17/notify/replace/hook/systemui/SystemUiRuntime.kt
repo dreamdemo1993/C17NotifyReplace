@@ -43,12 +43,18 @@ internal class SystemUiRuntime(
             iconConfiguration = iconConfiguration,
         )
         var refreshBridge: NotificationRefreshBridge? = null
+        var mediaPanelHooks: MediaPanelHooks? = null
 
         // Register before reflection discovery so no committed revision can be missed during setup.
         configuration.start { snapshot ->
             refreshBridge?.let { refresh ->
                 runPublishedTask(snapshot, "notification_refresh") {
                     refresh.refresh(snapshot.revision)
+                }
+            }
+            mediaPanelHooks?.let { media ->
+                runPublishedTask(snapshot, "media_panel") {
+                    media.refresh()
                 }
             }
         }
@@ -127,6 +133,7 @@ internal class SystemUiRuntime(
                     themeIcons = themeIcons,
                     members = members,
                     refreshViews = { revision -> refreshBridge?.refresh(revision) },
+                    onThemeChanged = { mediaPanelHooks?.refresh() },
                 ).install()
             }
         }
@@ -140,6 +147,24 @@ internal class SystemUiRuntime(
                     members = members,
                 ).install()
             }
+        }
+
+        installFeature("conversation_template") {
+            ConversationTemplateHooks(
+                hooks = hooks,
+                diagnostics = diagnostics,
+                configuration = configuration,
+                classLoader = classLoader,
+            ).install()
+        }
+
+        installFeature("media_panel") {
+            mediaPanelHooks = MediaPanelHooks(
+                hooks = hooks,
+                diagnostics = diagnostics,
+                configuration = configuration,
+                classLoader = classLoader,
+            ).also(MediaPanelHooks::install)
         }
 
         installFeature("aod") {

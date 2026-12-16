@@ -85,7 +85,7 @@ class NotificationIconPolicyTest {
     }
 
     @Test
-    fun `panel gate rejects the disabled switch and media notifications`() {
+    fun `panel gate rejects the disabled switch and disabled media notifications`() {
         assertFalse(
             NotificationIconPolicy.shouldProcessPanel(
                 config = config(panelEnabled = false),
@@ -94,6 +94,13 @@ class NotificationIconPolicyTest {
             )
         )
         assertFalse(
+            NotificationIconPolicy.shouldProcessPanel(
+                config = config(mediaNotifyEnabled = false),
+                isMediaNotification = true,
+                isOplusPush = false,
+            )
+        )
+        assertTrue(
             NotificationIconPolicy.shouldProcessPanel(
                 config = config(),
                 isMediaNotification = true,
@@ -432,6 +439,7 @@ class NotificationIconPolicyTest {
         placeholderEnabled: Boolean = false,
         hostAvatarPriorityEnabled: Boolean = true,
         avatarPriorityPackages: Set<String> = emptySet(),
+        mediaNotifyEnabled: Boolean = true,
     ) = IconPolicyConfig(
         rulesEnabled = rulesEnabled,
         panelEnabled = panelEnabled,
@@ -439,6 +447,7 @@ class NotificationIconPolicyTest {
         placeholderEnabled = placeholderEnabled,
         hostAvatarPriorityEnabled = hostAvatarPriorityEnabled,
         avatarPriorityPackages = avatarPriorityPackages,
+        mediaNotifyEnabled = mediaNotifyEnabled,
     )
 
     private data class RuleCase(

@@ -26,7 +26,9 @@ import com.c17.notify.replace.hook.icon.HostAvatarComposition
 import com.c17.notify.replace.hook.icon.HostAvatarPackages
 import com.c17.notify.replace.hook.icon.HostAvatarPresence
 import com.c17.notify.replace.hook.icon.NotificationIconResolver
+import com.c17.notify.replace.hook.icon.PlatformVersion
 import com.c17.notify.replace.hook.memberMissing
+import com.c17.notify.replace.hook.reflect.Reflection
 import com.c17.notify.replace.hook.runtimeFailure
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
@@ -1524,18 +1526,58 @@ internal class NotificationPanelHooks(
     private fun installOplusHeaderBadgeApplyReapply(oplusHeader: OplusHeaderMembers) {
         val method = oplusHeader.applyExpandedCanvasIconWithBadge ?: return
         hooks.install(method, "systemui.panel.header.applyExpandedCanvasIconWithBadge") { chain ->
-            val result = chain.proceed()
-            chain.instanceOrNull?.let { extension ->
+            val snapshot = configuration.snapshot
+            val wrapper = chain.instanceOrNull?.let { extension ->
                 try {
-                    oplusHeader.getBase.invoke(extension)?.let { wrapper ->
-                        applyPanelIcon(wrapper, target = wrapper.iconTarget)
+                    oplusHeader.getBase.invoke(extension)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            // The host pre-composes "avatar + app-icon badge" into a DrawableWithBadge and applies
+            // it as its last write. Swap only the badge inside that wrapper for the theme icon, so
+            // a stale raw-app badge cached before the theme switch never survives; the photo
+            // underneath is untouched.
+            val composed = chain.args.getOrNull(0) as? Drawable
+            if (composed != null && wrapper != null && isHostComposedIcon(composed)) {
+                try {
+                    val sbn = statusBarNotificationOfWrapper(wrapper)
+                    val iconView = members.headerGetIcon?.invoke(wrapper) as? ImageView
+                    val context = iconView?.context ?: systemUiContext()
+                    if (sbn != null && context != null &&
+                        snapshot.config.panelIconReplacementEnabled &&
+                        snapshot.resolver.panelThemeIconsEnabled() &&
+                        snapshot.resolver.shouldProcessPanelNotification(context, sbn)
+                    ) {
+                        val themed = snapshot.resolver.resolveThemeDrawableByPackage(context, sbn.packageName)
+                        if (themed != null) {
+                            Reflection.findMethodReturning(
+                                composed.javaClass,
+                                "setBadge",
+                                null,
+                                Drawable::class.java,
+                            )?.invoke(composed, themed)
+                        }
                     }
+                } catch (exception: Throwable) {
+                    diagnostics.runtimeFailure(
+                        scope = "panel:header_badge_rebadge",
+                        message = "Oplus Header 合成图角标替换失败，保留宿主角标",
+                        cause = exception,
+                        revision = snapshot.revision,
+                    )
+                }
+            }
+            val result = chain.proceed()
+            wrapper?.let {
+                try {
+                    applyPanelIcon(it, target = it.iconTarget)
                 } catch (exception: Throwable) {
                     diagnostics.runtimeFailure(
                         scope = "panel:header_badge_apply",
                         message = "Oplus Header 徽标合成后恢复图标失败",
                         cause = exception,
-                        revision = configuration.snapshot.revision,
+                        revision = snapshot.revision,
                     )
                 }
             }
@@ -1686,6 +1728,27 @@ internal class NotificationPanelHooks(
                         15_000L,
                     ),
                 )
+            }
+            // ColorOS 17 draws a decoration on the right side of the header icon for rows whose
+            // icon the module styled; the host's own `hideRightIconForBadge()` clears it. Resolved
+            // by walking the superclass because the method lives on the vendor superclass.
+            if (extension != null && wrapper != null && rowSbn != null && PlatformVersion.isColorOS17OrNewer) {
+                try {
+                    val iconView = members.headerGetIcon?.invoke(wrapper) as? ImageView
+                    val shown = iconView?.drawable
+                    if (iconView != null && shown != null &&
+                        !isHostComposedIcon(shown) &&
+                        headerIconClaims.isCurrentClaim(iconView, rowSbn.key, shown)
+                    ) {
+                        Reflection.findMethodReturning(
+                            extension.javaClass,
+                            "hideRightIconForBadge",
+                            Void.TYPE,
+                        )?.invoke(extension)
+                    }
+                } catch (_: Throwable) {
+                    // A missing or failing hide is cosmetic; the icon re-apply below still runs.
+                }
             }
             val result = try {
                 chain.proceed()

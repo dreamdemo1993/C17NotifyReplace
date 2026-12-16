@@ -3,6 +3,7 @@ package com.c17.notify.replace.hook.systemui
 import android.app.Notification
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.Icon
 import android.service.notification.StatusBarNotification
 import com.c17.notify.replace.diagnostics.Diagnostics
@@ -27,12 +28,16 @@ internal class AodNotificationHooks(
 
     /**
      * Last mile before AOD plugin receives package names + drawables.
-     * Mutate in-place using the same icons already applied to the status bar.
+     *
+     * The lock-screen island and AOD share the same `LockScreenNotificationIconData` list, so the
+     * rewrite must only live for the duration of the plugin dispatch: every entry is restored in
+     * `finally` once the host call has read the list, otherwise the island row would keep
+     * whatever the module wrote here even after the switch changed.
      */
     private fun installPluginDispatchHook() {
         val method = members.updateNotificationIconData ?: return
         hooks.install(method, "systemui.aod.updateNotificationIconData") { chain ->
-            try {
+            val restores = try {
                 rewriteLockScreenIconData()
             } catch (exception: Exception) {
                 diagnostics.runtimeFailure(
@@ -41,37 +46,49 @@ internal class AodNotificationHooks(
                     cause = exception,
                     revision = configuration.snapshot.revision,
                 )
+                emptyList()
             }
-            chain.proceed()
+            try {
+                chain.proceed()
+            } finally {
+                restores.forEach { restore -> runCatching { restore() } }
+            }
         }
     }
 
-    private fun rewriteLockScreenIconData() {
-        val setIcon = members.lockScreenIconDataSetIcon ?: return
-        val getKey = members.lockScreenIconDataGetKey ?: return
-        val getPackageName = members.lockScreenIconDataGetPackageName ?: return
-        val dependencyField = members.dependencyExInstance ?: return
-        val getDependency = members.dependencyExGetDependency ?: return
-        val dispatcherClass = members.lockScreenDispatcherClass ?: return
-        val getIconData = members.getLockScreenNotificationIconData ?: return
-        val context = appContext() ?: return
+    private fun rewriteLockScreenIconData(): List<() -> Unit> {
+        val setIcon = members.lockScreenIconDataSetIcon ?: return emptyList()
+        val getIcon = members.lockScreenIconDataGetIcon ?: return emptyList()
+        val getKey = members.lockScreenIconDataGetKey ?: return emptyList()
+        val getPackageName = members.lockScreenIconDataGetPackageName ?: return emptyList()
+        val dependencyField = members.dependencyExInstance ?: return emptyList()
+        val getDependency = members.dependencyExGetDependency ?: return emptyList()
+        val dispatcherClass = members.lockScreenDispatcherClass ?: return emptyList()
+        val getIconData = members.getLockScreenNotificationIconData ?: return emptyList()
+        val context = appContext() ?: return emptyList()
 
-        val dependency = dependencyField.get(null) ?: return
-        val dispatcher = getDependency.invoke(dependency, dispatcherClass) ?: return
-        val flow = getIconData.invoke(dispatcher) ?: return
+        val dependency = dependencyField.get(null) ?: return emptyList()
+        val dispatcher = getDependency.invoke(dependency, dispatcherClass) ?: return emptyList()
+        val flow = getIconData.invoke(dispatcher) ?: return emptyList()
         val value = flow.javaClass.methods
             .firstOrNull { it.name == "getValue" && it.parameterTypes.isEmpty() }
             ?.invoke(flow)
             as? List<*>
-            ?: return
+            ?: return emptyList()
 
+        val restores = ArrayList<() -> Unit>()
         for (item in value) {
             if (item == null) continue
             val key = getKey.invoke(item) as? String
             val packageName = getPackageName.invoke(item) as? String
             val drawable = resolveReplacementDrawable(context, key, packageName) ?: continue
+            val previous = runCatching { getIcon.invoke(item) as? Drawable }.getOrNull()
+            restores.add {
+                setIcon.invoke(item, previous)
+            }
             setIcon.invoke(item, drawable)
         }
+        return restores
     }
 
     private fun installLockScreenIconDataCtorHook() {
@@ -83,7 +100,13 @@ internal class AodNotificationHooks(
             // Chain.getArgs() is immutable; only build a new array when a replacement exists.
             val replacement = context?.let { resolveReplacementDrawable(it, key, packageName) }
             if (replacement != null) {
-                chain.proceed(chain.args.toTypedArray().also { it[2] = replacement })
+                val original = chain.args.getOrNull(2) as? Drawable
+                val raw = (original as? OriginalPreservingDrawable)?.original ?: original
+                chain.proceed(
+                    chain.args.toTypedArray().also {
+                        it[2] = OriginalPreservingDrawable(raw, replacement)
+                    },
+                )
             } else {
                 chain.proceed()
             }
@@ -177,4 +200,13 @@ internal class AodNotificationHooks(
     } catch (_: Throwable) {
         null
     }
+
+    /**
+     * The lock-screen island draws the themed icon while keeping the raw artwork the host handed
+     * over, so AOD can fall back to the original when its own replacement is turned off.
+     */
+    private class OriginalPreservingDrawable(
+        val original: Drawable?,
+        icon: Drawable,
+    ) : DrawableWrapper(icon)
 }

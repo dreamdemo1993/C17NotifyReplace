@@ -22,6 +22,20 @@ class ProcessTargetTest {
     }
 
     @Test
+    fun `fluid cloud main and sub processes route to Mcs`() {
+        listOf(
+            "com.heytap.mcs",
+            "com.heytap.mcs:remote",
+        ).forEach { processName ->
+            assertEquals(
+                processName,
+                ProcessTarget.Mcs,
+                resolveProcessTarget(isSystemServer = false, processName = processName),
+            )
+        }
+    }
+
+    @Test
     fun `SystemUI secondary processes are ignored`() {
         listOf(
             "com.android.systemui:ui",

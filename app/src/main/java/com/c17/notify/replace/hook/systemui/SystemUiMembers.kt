@@ -187,6 +187,7 @@ internal data class AodMembers(
     val layoutContext: Field?,
     val notificationSmallIcon: Field?,
     val lockScreenIconDataCtor: java.lang.reflect.Constructor<*>?,
+    val lockScreenIconDataGetIcon: Method?,
     val lockScreenIconDataSetIcon: Method?,
     val lockScreenIconDataGetKey: Method?,
     val lockScreenIconDataGetPackageName: Method?,
@@ -1185,6 +1186,9 @@ internal object SystemUiMembers {
                 Drawable::class.java.isAssignableFrom(params[2]) &&
                 (params[3] == Integer.TYPE || params[3] == Int::class.javaPrimitiveType)
         }?.also { it.isAccessible = true }
+        val lockScreenIconDataGetIcon = lockScreenIconData?.let {
+            Reflection.findMethodReturning(it, "getIcon", Drawable::class.java)
+        }
         val lockScreenIconDataSetIcon = lockScreenIconData?.let {
             Reflection.findMethodReturning(it, "setIcon", Void.TYPE, Drawable::class.java)
         }
@@ -1246,6 +1250,7 @@ internal object SystemUiMembers {
             layoutContext = layoutContext,
             notificationSmallIcon = notificationSmallIcon,
             lockScreenIconDataCtor = lockScreenIconDataCtor,
+            lockScreenIconDataGetIcon = lockScreenIconDataGetIcon,
             lockScreenIconDataSetIcon = lockScreenIconDataSetIcon,
             lockScreenIconDataGetKey = lockScreenIconDataGetKey,
             lockScreenIconDataGetPackageName = lockScreenIconDataGetPackageName,
@@ -1435,7 +1440,7 @@ internal object SystemUiMembers {
 
     private fun loadOptional(name: String, classLoader: ClassLoader): Class<*>? = try {
         Class.forName(name, false, classLoader)
-    } catch (_: ClassNotFoundException) {
+    } catch (_: Throwable) {
         null
     }
 

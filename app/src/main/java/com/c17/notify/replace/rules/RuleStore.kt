@@ -22,6 +22,10 @@ object RuleStore {
         val placeholderIconEnabled: Boolean = false,
         val lockScreenCapsuleIconReplacementEnabled: Boolean = true,
         val hostAvatarPriorityEnabled: Boolean = true,
+        /** Media notification / media panel / Fluid Cloud icons follow the replacement rule. */
+        val mediaNotifyIconEnabled: Boolean = true,
+        /** Fluid Cloud (com.heytap.mcs) cached app icon files are rewritten by the module. */
+        val mcsNotifyIconEnabled: Boolean = true,
         /** Packages whose notifications must keep the avatar ColorOS renders itself. */
         val avatarPriorityPackages: Set<String> = emptySet(),
     )
@@ -42,6 +46,8 @@ object RuleStore {
             rulesEnabled = false,
             panelIconReplacementEnabled = false,
             lockScreenCapsuleIconReplacementEnabled = false,
+            mediaNotifyIconEnabled = false,
+            mcsNotifyIconEnabled = false,
         )
 
     data class MirrorSnapshot(
@@ -94,6 +100,12 @@ object RuleStore {
      * the surfaces that can show the avatar. The status bar keeps the configured icon source.
      */
     const val KEY_HOST_AVATAR_PRIORITY_ENABLED = "config.host_avatar_priority_enabled"
+
+    /** Master switch for replacing media notification / media player panel / Fluid Cloud icons. */
+    const val KEY_MEDIA_NOTIFY_ICON_ENABLED = "config.media_notify_icon_enabled"
+
+    /** Master switch for rewriting Fluid Cloud (com.heytap.mcs) cached app icon files. */
+    const val KEY_MCS_NOTIFY_ICON_ENABLED = "config.mcs_notify_icon_enabled"
 
     /** Previous releases used a wall-clock timestamp as a revision. Read for migration only. */
     const val KEY_CONFIG_UPDATED_AT = "config_updated_at"
@@ -327,6 +339,14 @@ object RuleStore {
         putBoolean(KEY_HOST_AVATAR_PRIORITY_ENABLED, enabled)
     }
 
+    fun setMediaNotifyIconEnabled(enabled: Boolean) = editConfig {
+        putBoolean(KEY_MEDIA_NOTIFY_ICON_ENABLED, enabled)
+    }
+
+    fun setMcsNotifyIconEnabled(enabled: Boolean) = editConfig {
+        putBoolean(KEY_MCS_NOTIFY_ICON_ENABLED, enabled)
+    }
+
     fun setRuleAvatarPriority(packageName: String, enabled: Boolean) = editConfig {
         putBoolean(ruleAvatarPriorityKey(packageName), enabled)
     }
@@ -418,6 +438,8 @@ object RuleStore {
             true,
         ),
         hostAvatarPriorityEnabled = values.boolean(KEY_HOST_AVATAR_PRIORITY_ENABLED, true),
+        mediaNotifyIconEnabled = values.boolean(KEY_MEDIA_NOTIFY_ICON_ENABLED, true),
+        mcsNotifyIconEnabled = values.boolean(KEY_MCS_NOTIFY_ICON_ENABLED, true),
         avatarPriorityPackages = avatarPriorityPackagesFrom(values),
     )
 
@@ -743,6 +765,8 @@ object RuleStore {
             key == KEY_PLACEHOLDER_ICON_ENABLED ||
             key == KEY_LOCK_SCREEN_CAPSULE_ICON_REPLACEMENT_ENABLED ||
             key == KEY_HOST_AVATAR_PRIORITY_ENABLED ||
+            key == KEY_MEDIA_NOTIFY_ICON_ENABLED ||
+            key == KEY_MCS_NOTIFY_ICON_ENABLED ||
             key.startsWith(KEY_RULE_ENABLED_PREFIX) ||
             key.startsWith(KEY_RULE_ENABLED_ALL_PREFIX) ||
             key.startsWith(KEY_RULE_ICON_SOURCE_PREFIX) ||
