@@ -127,6 +127,7 @@ fun HomeScreen(
     val repositoryState = rememberTextFieldState()
     val customUrlState = rememberTextFieldState()
     val scope = rememberCoroutineScope()
+    val rawLinkCopiedMessage = stringResource(R.string.dialog_rule_source_copied)
 
     fun showSnackbar(message: String) {
         scope.launch { snackbarHostState.showSnackbar(message) }
@@ -176,7 +177,7 @@ fun HomeScreen(
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("raw-url", link))
         }
-        showSnackbar(context.getString(R.string.dialog_rule_source_copied))
+        showSnackbar(rawLinkCopiedMessage)
     }
 
     Scaffold(
