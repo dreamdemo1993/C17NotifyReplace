@@ -8,6 +8,7 @@ import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 internal object AnipRuleSource {
 
@@ -24,27 +25,36 @@ internal object AnipRuleSource {
         ColorOs("icons/system/coloros/manifest.json", "icons/system/coloros/res"),
     }
 
-    fun sync(httpClient: OkHttpClient, plan: RuleSourcePlan): String {
+    fun sync(
+        httpClient: OkHttpClient,
+        plan: RuleSourcePlan,
+        onProgress: (RuleRepository.SyncProgress) -> Unit = {},
+    ): String {
+        val manifestTotal = 3
+        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Manifests, 0, manifestTotal))
         val colorOsManifest = downloadManifest(
             httpClient = httpClient,
             plan = plan,
             path = CatalogKind.ColorOs.manifestSegment,
             source = "ColorOS",
         )
+        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Manifests, 1, manifestTotal))
         val gameManifest = downloadManifest(
             httpClient = httpClient,
             plan = plan,
             path = CatalogKind.Game.manifestSegment,
             source = "games",
         )
+        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Manifests, 2, manifestTotal))
         val appManifest = downloadManifest(
             httpClient = httpClient,
             plan = plan,
             path = CatalogKind.App.manifestSegment,
             source = "applications",
         )
+        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Manifests, 3, manifestTotal))
         val entries = mergeManifests(colorOsManifest, gameManifest, appManifest)
-        val inputs = downloadRuleInputs(httpClient, plan, entries)
+        val inputs = downloadRuleInputs(httpClient, plan, entries, onProgress)
         check(inputs.isNotEmpty()) { "No rule entries could be downloaded from ANIP" }
         return inputsToJson(inputs)
     }
@@ -56,7 +66,9 @@ internal object AnipRuleSource {
         source: String,
     ): JSONObject = try {
         plan.fetch(path) { url ->
-            JSONObject(downloadText(httpClient, url, RulePayloadIO.MAX_PAYLOAD_BYTES))
+            val manifest = JSONObject(downloadText(httpClient, url, RulePayloadIO.MAX_PAYLOAD_BYTES))
+            check(manifest.length() > 0) { "Empty manifest for $source at $url" }
+            manifest
         }
     } catch (exception: Exception) {
         throw RuleRepository.SyncFailure.Download(source, exception)
@@ -88,19 +100,29 @@ internal object AnipRuleSource {
         httpClient: OkHttpClient,
         plan: RuleSourcePlan,
         entries: Map<String, CatalogEntry>,
+        onProgress: (RuleRepository.SyncProgress) -> Unit,
     ): List<RuleInput> {
+        val total = entries.size
+        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Icons, 0, total))
+        val completed = AtomicInteger(0)
         val executor = Executors.newFixedThreadPool(DOWNLOAD_PARALLELISM)
         try {
             val futures = ArrayList<Future<RuleInput?>>(entries.size)
             entries.values.forEach { entry ->
                 futures += executor.submit<RuleInput?> {
-                    buildRuleInput(httpClient, plan, entries, entry)
+                    try {
+                        buildRuleInput(httpClient, plan, entries, entry)
+                    } finally {
+                        val done = completed.incrementAndGet()
+                        onProgress(RuleRepository.SyncProgress(RuleRepository.SyncPhase.Icons, done, total))
+                    }
                 }
             }
             return futures.mapNotNull { future ->
                 try {
                     future.get(ICON_DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 } catch (_: Exception) {
+                    future.cancel(true)
                     null
                 }
             }
@@ -157,11 +179,28 @@ internal object AnipRuleSource {
         packageName: String,
     ): ByteArray? = try {
         plan.fetch("${kind.resSegment}/$packageName.png") { url ->
-            downloadBytes(httpClient, url, MAX_ICON_BYTES)
+            val bytes = downloadBytes(httpClient, url, MAX_ICON_BYTES)
+            // Some proxies answer blocked requests with a 200 HTML page; treat that as a bad route
+            // instead of storing the page as a PNG payload.
+            check(looksLikeImage(bytes)) { "Response is not an image for $url" }
+            bytes
         }
     } catch (_: Exception) {
         // One missing icon must not fail the whole catalog; the app simply keeps its own artwork.
         null
+    }
+
+    private fun looksLikeImage(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        val png = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val jpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+        val webp = bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        return png || jpeg || webp
     }
 
     private fun downloadText(
@@ -180,7 +219,7 @@ internal object AnipRuleSource {
     ): ByteArray {
         val request = Request.Builder().url(url).get().build()
         httpClient.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code} for $url" }
+            if (!response.isSuccessful) throw RuleHttpException(response.code, url)
             val contentLength = response.body.contentLength()
             require(contentLength < 0L || contentLength <= maxBytes) {
                 "Response exceeds $maxBytes bytes for $url"
@@ -238,6 +277,6 @@ internal object AnipRuleSource {
     )
 
     private const val DOWNLOAD_PARALLELISM = 8
-    private const val ICON_DOWNLOAD_TIMEOUT_SECONDS = 45L
+    private const val ICON_DOWNLOAD_TIMEOUT_SECONDS = 30L
     private const val MAX_ICON_BYTES = 256 * 1024
 }

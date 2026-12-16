@@ -1,6 +1,7 @@
 package com.c17.notify.replace.ui.home
 
 import com.c17.notify.replace.core.SystemPackages
+import com.c17.notify.replace.rules.RuleRepository
 import com.c17.notify.replace.rules.RuleStore
 
 enum class RuleSyncStage {
@@ -24,6 +25,7 @@ data class HomeScreenState(
     val config: RuleStore.ModuleConfig = RuleStore.ModuleConfig(),
     val launcherIconHidden: Boolean = false,
     val syncStage: RuleSyncStage = RuleSyncStage.Idle,
+    val syncProgress: RuleRepository.SyncProgress? = null,
 ) {
     val isModuleActive: Boolean
         get() = frameworkConnection != null

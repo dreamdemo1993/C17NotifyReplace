@@ -1,11 +1,19 @@
 package com.c17.notify.replace.ui.home
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -18,16 +26,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -58,6 +72,7 @@ import com.c17.notify.replace.diagnostics.AppDiagnostics
 import com.c17.notify.replace.diagnostics.DiagnosticEvent
 import com.c17.notify.replace.diagnostics.DiagnosticLevel
 import com.c17.notify.replace.diagnostics.OccurrencePolicy
+import com.c17.notify.replace.rules.RuleRepository
 import com.c17.notify.replace.rules.RuleSourceConfig
 import com.c17.notify.replace.rules.RuleSourceType
 import com.c17.notify.replace.rules.readRuleSourceConfig
@@ -108,7 +123,9 @@ fun HomeScreen(
     var ruleSource by remember { mutableStateOf(readRuleSourceConfig(context)) }
     var pendingSourceType by remember { mutableStateOf(ruleSource.type) }
     var repositoryInvalid by remember { mutableStateOf(false) }
+    var customUrlInvalid by remember { mutableStateOf(false) }
     val repositoryState = rememberTextFieldState()
+    val customUrlState = rememberTextFieldState()
     val scope = rememberCoroutineScope()
 
     fun showSnackbar(message: String) {
@@ -118,7 +135,9 @@ fun HomeScreen(
     fun openSourceDialog() {
         pendingSourceType = ruleSource.type
         repositoryInvalid = false
+        customUrlInvalid = false
         repositoryState.setTextAndPlaceCursorAtEnd(ruleSource.repository)
+        customUrlState.setTextAndPlaceCursorAtEnd(ruleSource.customBaseUrl)
         showSourceDialog = true
     }
 
@@ -128,11 +147,36 @@ fun HomeScreen(
             repositoryInvalid = true
             return
         }
-        val config = RuleSourceConfig(type = pendingSourceType, repository = repository)
+        val customBaseUrl = if (pendingSourceType == RuleSourceType.Custom) {
+            val normalized = RuleSourceConfig.normalizeCustomBaseUrl(customUrlState.text.toString())
+            if (normalized == null) {
+                customUrlInvalid = true
+                return
+            }
+            normalized
+        } else {
+            ruleSource.customBaseUrl
+        }
+        val config = RuleSourceConfig(
+            type = pendingSourceType,
+            repository = repository,
+            customBaseUrl = customBaseUrl,
+        )
         writeRuleSourceConfig(context, config)
         ruleSource = config
         showSourceDialog = false
         onSyncRules(config, ::showSnackbar)
+    }
+
+    fun copyRawLink() {
+        val repository = RuleSourceConfig.normalizeRepository(repositoryState.text.toString())
+            ?: ruleSource.repository
+        val link = RuleSourceConfig(repository = repository).rawBaseUrl()
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("raw-url", link))
+        }
+        showSnackbar(context.getString(R.string.dialog_rule_source_copied))
     }
 
     Scaffold(
@@ -185,13 +229,18 @@ fun HomeScreen(
         show = showSourceDialog,
         selected = pendingSourceType,
         repositoryState = repositoryState,
+        customUrlState = customUrlState,
         repositoryInvalid = repositoryInvalid,
+        customUrlInvalid = customUrlInvalid,
+        fallbackRepository = ruleSource.repository,
         onSelect = {
             pendingSourceType = it
             repositoryInvalid = false
+            customUrlInvalid = false
         },
         onDismiss = { showSourceDialog = false },
         onOpenCloud = { context.openUrl(ModuleInfo.ANIP_PROJECT_URL) },
+        onCopyRawLink = ::copyRawLink,
         onConfirm = ::confirmSourceAndSync,
     )
 }
@@ -214,68 +263,143 @@ private fun RuleSourceDialog(
     show: Boolean,
     selected: RuleSourceType,
     repositoryState: TextFieldState,
+    customUrlState: TextFieldState,
     repositoryInvalid: Boolean,
+    customUrlInvalid: Boolean,
+    fallbackRepository: String,
     onSelect: (RuleSourceType) -> Unit,
     onDismiss: () -> Unit,
     onOpenCloud: () -> Unit,
+    onCopyRawLink: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    // The error clears itself once the text becomes a valid slug again, so no edit callback is needed.
+    // The errors clear themselves once the text is valid again, so no edit callback is needed.
     val showRepositoryError =
         repositoryInvalid && RuleSourceConfig.normalizeRepository(repositoryState.text.toString()) == null
+    val showCustomUrlError =
+        customUrlInvalid && RuleSourceConfig.normalizeCustomBaseUrl(customUrlState.text.toString()) == null
+    val rawBaseUrl = RuleSourceConfig(
+        repository = RuleSourceConfig.normalizeRepository(repositoryState.text.toString())
+            ?: fallbackRepository,
+    ).rawBaseUrl()
     OverlayDialog(
         show = show,
         title = stringResource(R.string.dialog_rule_source_title),
         summary = stringResource(R.string.dialog_rule_source_summary),
         onDismissRequest = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            RuleSourceType.entries.forEach { type ->
-                RuleSourceOptionRow(
-                    label = stringResource(ruleSourceLabelRes(type)),
-                    hint = stringResource(ruleSourceHintRes(type)),
-                    selected = type == selected,
-                    onClick = { onSelect(type) },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 400.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                RuleSourceType.entries.forEach { type ->
+                    RuleSourceOptionRow(
+                        label = stringResource(ruleSourceLabelRes(type)),
+                        hint = stringResource(ruleSourceHintRes(type)),
+                        selected = type == selected,
+                        onClick = { onSelect(type) },
+                    )
+                }
+            }
+            if (selected == RuleSourceType.Custom) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.dialog_rule_source_raw_link),
+                        fontSize = MiuixTheme.textStyles.body1.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = stringResource(R.string.dialog_rule_source_copy),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onCopyRawLink)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = rawBaseUrl,
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.dialog_rule_source_custom_url),
+                    fontSize = MiuixTheme.textStyles.body1.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(6.dp))
+                TextField(
+                    state = customUrlState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.dialog_rule_source_custom_example),
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                if (showCustomUrlError) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.dialog_rule_source_custom_invalid),
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.dialog_rule_source_repository),
+                    fontSize = MiuixTheme.textStyles.body1.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.weight(1f))
+                // A secondary entry point rather than a third full-width button: the sheet stays at
+                // two actions, so the confirm row keeps its weight.
+                Text(
+                    text = stringResource(R.string.dialog_rule_source_cloud),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenCloud)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.primary,
                 )
             }
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.dialog_rule_source_repository),
-                fontSize = MiuixTheme.textStyles.body1.fontSize,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            Spacer(Modifier.height(8.dp))
+            TextField(
+                state = repositoryState,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
             )
-            Spacer(Modifier.weight(1f))
-            // A secondary entry point rather than a third full-width button: the sheet stays at
-            // two actions, so the confirm row keeps its weight.
-            Text(
-                text = stringResource(R.string.dialog_rule_source_cloud),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenCloud)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        TextField(
-            state = repositoryState,
-            modifier = Modifier.fillMaxWidth(),
-            lineLimits = TextFieldLineLimits.SingleLine,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
-            ),
-        )
-        if (showRepositoryError) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.dialog_rule_source_repository_invalid),
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                color = MiuixTheme.colorScheme.primary,
-            )
+            if (showRepositoryError) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.dialog_rule_source_repository_invalid),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
         }
         Spacer(Modifier.height(18.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -355,12 +479,14 @@ private fun ruleSourceLabelRes(type: RuleSourceType): Int = when (type) {
     RuleSourceType.GhProxy1 -> R.string.rule_source_gh_proxy_1
     RuleSourceType.GhProxy2 -> R.string.rule_source_gh_proxy_2
     RuleSourceType.GitHubDirect -> R.string.rule_source_direct
+    RuleSourceType.Custom -> R.string.rule_source_custom
 }
 
 private fun ruleSourceHintRes(type: RuleSourceType): Int = when (type) {
     RuleSourceType.GhProxy1 -> R.string.rule_source_gh_proxy_1_hint
     RuleSourceType.GhProxy2 -> R.string.rule_source_gh_proxy_2_hint
     RuleSourceType.GitHubDirect -> R.string.rule_source_direct_hint
+    RuleSourceType.Custom -> R.string.rule_source_custom_hint
 }
 
 @Composable
@@ -588,11 +714,96 @@ private fun RulesCard(
             onClick = onSyncRules,
             enabled = !state.isSyncing && state.canEditConfig,
         )
+        if (state.isSyncing) {
+            SyncProgressRow(state = state)
+        }
         ArrowPreference(
             title = stringResource(R.string.label_restart_systemui),
             onClick = onRestartClick,
             enabled = state.canEditConfig,
         )
+    }
+}
+
+@Composable
+private fun SyncProgressRow(state: HomeScreenState) {
+    val progress = state.syncProgress
+    val mirroring = state.syncStage == RuleSyncStage.MirroringRemote
+    val label = when {
+        mirroring -> stringResource(R.string.sync_progress_mirroring)
+        progress == null -> stringResource(R.string.sync_progress_connecting)
+        progress.phase == RuleRepository.SyncPhase.Manifests ->
+            stringResource(R.string.sync_progress_manifests, progress.done, progress.total)
+        progress.phase == RuleRepository.SyncPhase.Icons ->
+            stringResource(R.string.sync_progress_icons, progress.done, progress.total)
+        else -> stringResource(R.string.sync_progress_saving)
+    }
+    val fraction = if (mirroring) {
+        null
+    } else {
+        progress?.takeIf { it.total > 0 }?.let {
+            (it.done.toFloat() / it.total.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(6.dp))
+        SyncProgressBar(fraction = fraction)
+    }
+}
+
+@Composable
+private fun SyncProgressBar(fraction: Float?) {
+    val barColor = MiuixTheme.colorScheme.primary
+    val trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val indeterminate = fraction == null
+    val position = if (indeterminate) {
+        val transition = rememberInfiniteTransition(label = "rule_sync_progress")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing)
+            ),
+            label = "rule_sync_progress_position",
+        )
+        animated
+    } else {
+        0f
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp),
+    ) {
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(color = trackColor, cornerRadius = radius)
+        if (fraction != null) {
+            if (fraction > 0f) {
+                drawRoundRect(
+                    color = barColor,
+                    size = Size(size.width * fraction, size.height),
+                    cornerRadius = radius,
+                )
+            }
+        } else {
+            val barWidth = size.width * 0.32f
+            val start = (size.width + barWidth) * position - barWidth
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(start, 0f),
+                size = Size(barWidth, size.height),
+                cornerRadius = radius,
+            )
+        }
     }
 }
 

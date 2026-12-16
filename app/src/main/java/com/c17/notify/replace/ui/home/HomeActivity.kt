@@ -204,21 +204,37 @@ class HomeActivity : ComponentActivity() {
 
     private fun syncRules(source: RuleSourceConfig, onShowMessage: (String) -> Unit) {
         requireFrameworkService(onShowMessage) ?: return
-        uiState = uiState.copy(syncStage = RuleSyncStage.SyncingRules)
-        RuleRepository.syncRules(source) { result ->
+        uiState = uiState.copy(syncStage = RuleSyncStage.SyncingRules, syncProgress = null)
+        RuleRepository.syncRules(
+            source = source,
+            onProgress = { progress ->
+                if (uiState.syncStage == RuleSyncStage.SyncingRules) {
+                    uiState = uiState.copy(syncProgress = progress)
+                }
+            },
+        ) { result ->
             result.onSuccess { syncResult ->
                 refreshLocalState()
                 val service = currentService
                 if (service == null) {
-                    uiState = uiState.copy(syncStage = RuleSyncStage.Idle)
+                    uiState = uiState.copy(
+                        syncStage = RuleSyncStage.Idle,
+                        syncProgress = null,
+                    )
                     onShowMessage(
                         getString(R.string.message_rules_update_service_unavailable, syncResult.count)
                     )
                     return@onSuccess
                 }
-                uiState = uiState.copy(syncStage = RuleSyncStage.MirroringRemote)
+                uiState = uiState.copy(
+                    syncStage = RuleSyncStage.MirroringRemote,
+                    syncProgress = null,
+                )
                 RemoteConfigCoordinator.publish(service) { mirrorResult ->
-                    uiState = uiState.copy(syncStage = RuleSyncStage.Idle)
+                    uiState = uiState.copy(
+                        syncStage = RuleSyncStage.Idle,
+                        syncProgress = null,
+                    )
                     val message = when (mirrorResult) {
                         is RemoteRuleMirror.PublishResult.Published ->
                             getString(
@@ -237,7 +253,7 @@ class HomeActivity : ComponentActivity() {
                 }
                 loadRules()
             }.onFailure { exception ->
-                uiState = uiState.copy(syncStage = RuleSyncStage.Idle)
+                uiState = uiState.copy(syncStage = RuleSyncStage.Idle, syncProgress = null)
                 onShowMessage(
                     getString(
                         R.string.message_rules_update_failed,

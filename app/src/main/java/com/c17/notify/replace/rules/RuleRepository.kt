@@ -10,6 +10,18 @@ import java.util.concurrent.TimeUnit
 
 object RuleRepository {
 
+    enum class SyncPhase {
+        Manifests,
+        Icons,
+        Saving,
+    }
+
+    data class SyncProgress(
+        val phase: SyncPhase,
+        val done: Int,
+        val total: Int,
+    )
+
     data class SyncResult(
         val count: Int,
         val updatedAt: Long,
@@ -61,19 +73,40 @@ object RuleRepository {
         Thread(runnable, "rule-downloader")
     }
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(180, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         .build()
 
     fun syncRules(
         source: RuleSourceConfig,
+        onProgress: (SyncProgress) -> Unit = {},
         onResult: (Result<SyncResult>) -> Unit,
     ) {
         try {
             executor.execute {
+                val progressLock = Any()
+                var lastEmit = 0L
+                var lastPhase: SyncPhase? = null
+                val reportProgress: (SyncProgress) -> Unit = { progress ->
+                    val now = System.currentTimeMillis()
+                    val emit = synchronized(progressLock) {
+                        val shouldEmit = progress.phase != lastPhase ||
+                            progress.done <= 0 ||
+                            progress.done >= progress.total ||
+                            now - lastEmit >= PROGRESS_INTERVAL_MS
+                        if (shouldEmit) {
+                            lastEmit = now
+                            lastPhase = progress.phase
+                        }
+                        shouldEmit
+                    }
+                    if (emit) {
+                        MainThreadCallbacks.dispatch("rules_sync_progress") { onProgress(progress) }
+                    }
+                }
                 val result = try {
-                    Result.success(syncBlocking(source))
+                    Result.success(syncBlocking(source, reportProgress))
                 } catch (exception: Exception) {
                     logFailure(exception)
                     Result.failure(exception)
@@ -91,18 +124,22 @@ object RuleRepository {
         MainThreadCallbacks.dispatch("rules_sync") { callback(result) }
     }
 
-    private fun syncBlocking(source: RuleSourceConfig): SyncResult {
+    private fun syncBlocking(
+        source: RuleSourceConfig,
+        onProgress: (SyncProgress) -> Unit,
+    ): SyncResult {
         if (!source.isValidRepository) {
             throw SyncFailure.InvalidSource(source.repository)
         }
         val plan = RuleSourcePlan(source)
         val merged = try {
-            AnipRuleSource.sync(httpClient, plan)
+            AnipRuleSource.sync(httpClient, plan, onProgress)
         } catch (exception: RuleRepository.SyncFailure) {
             throw exception
         } catch (exception: Exception) {
             throw SyncFailure.InvalidPayload(exception)
         }
+        onProgress(SyncProgress(SyncPhase.Saving, 0, 0))
         val updatedAt = System.currentTimeMillis()
         val catalog = try {
             RuleStore.updateRules(merged, updatedAt)
@@ -139,8 +176,11 @@ object RuleRepository {
             cause = exception,
             attributes = mapOf(
                 "failure" to ((exception as? SyncFailure)?.code ?: "unexpected"),
+                "detail" to (exception.message ?: exception.javaClass.simpleName),
             ),
         )
     }
+
+    private const val PROGRESS_INTERVAL_MS = 120L
 
 }
