@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import java.util.Base64
@@ -18,7 +16,8 @@ import java.util.Base64
  * com.android.shell 进程里，不是独立安装包），也按 `com.android.shell` 的 ActivityInfo
  * 取图标拿不到主题版本（20:18/21:12 日志 stage=package_info）。所以直接用用户提供的
  * LSPosed launcher 图标（`ic_lsposed_launcher.png`，512x512，内嵌为 base64 常量，
- * hook 跑在 SystemUI 进程里不需要模块资源也能解码），再套一个圆角方形的主题遮罩近似兜底。
+ * hook 跑在 SystemUI 进程里不需要模块资源也能解码），再套 **当前主题的真实遮罩**
+ * （由 ThemeIconProvider 从主题图标的 alpha 通道提取，不自己画形状）。
  */
 internal object LsposedIcon {
 
@@ -32,29 +31,44 @@ internal object LsposedIcon {
         }
     }
 
-    /** 带圆角遮罩的位图，尺寸同 launcher（512x512）。 */
-    private val maskedBitmap: Bitmap? by lazy {
-        val source = launcherBitmap ?: return@lazy null
-        applyRoundedMask(source)
-    }
+    /** 带真实主题遮罩的位图，尺寸同 launcher（512x512）。由 [themedDrawable] 按需计算并缓存。 */
+    private var maskedWithTheme: Bitmap? = null
 
-    /** 通知栏/面板用的 drawable：原图叠当前主题遮罩（圆角方形近似）。 */
-    fun themedDrawable(context: Context): Drawable? =
-        maskedBitmap?.let { BitmapDrawable(context.resources, it) }
+    /** 遮罩来源：主题遮罩位图（alpha 形状）。null 时不套遮罩，直接用原图。 */
+    private var themeMaskSource: Bitmap? = null
+
+    /** 通知栏/面板用的 drawable：原图叠当前主题遮罩（不再自己画形状）。 */
+    fun themedDrawable(context: Context, themeMask: Bitmap?): Drawable? {
+        val source = launcherBitmap ?: return null
+        val masked = maskedBitmap(source, themeMask)
+        return masked?.let { BitmapDrawable(context.resources, it) }
+    }
 
     /** 原始 launcher 图标（不套遮罩），给不需要遮罩的地方兜底。 */
     fun launcherDrawable(context: Context): Drawable? =
         launcherBitmap?.let { BitmapDrawable(context.resources, it) }
 
+    private fun maskedBitmap(source: Bitmap, themeMask: Bitmap?): Bitmap? {
+        if (themeMask == null) {
+            // 当前主题遮罩拿不到：不自己画形状，直接用 launcher 原图。
+            return source
+        }
+        if (themeMask === themeMaskSource && maskedWithTheme != null) {
+            return maskedWithTheme
+        }
+        val result = applyThemeMask(source, themeMask) ?: source
+        themeMaskSource = themeMask
+        maskedWithTheme = result
+        return result
+    }
+
     /**
-     * 圆角方形遮罩：ColorOS 17.99 的主题图标是圆角方形（squircle 近似）。
-     * 半径取边长 * 0.24，接近系统 launcher 图标视觉。
-     *
-     * 先把 launcher 原图裁成正方形（居中），再按圆角路径裁剪，最后缩放回目标尺寸。
+     * 真实主题遮罩：用主题图标的 alpha 形状（ThemeIconProvider 提取）按 SRC_IN 叠到 launcher 上。
+     * 遮罩位图先缩放到 launcher 尺寸，再以 SRC_IN 相乘，保留 launcher 的像素、只取遮罩形状。
      */
-    private fun applyRoundedMask(source: Bitmap): Bitmap {
+    private fun applyThemeMask(source: Bitmap, mask: Bitmap): Bitmap? {
         val side = minOf(source.width, source.height)
-        if (side <= 0) return source
+        if (side <= 0) return null
         val square = if (source.width == source.height) {
             source
         } else {
@@ -62,22 +76,20 @@ internal object LsposedIcon {
             val top = (source.height - side) / 2
             Bitmap.createBitmap(source, left, top, side, side)
         }
+        val scaledMask = if (mask.width == side && mask.height == side) {
+            mask
+        } else {
+            Bitmap.createScaledBitmap(mask, side, side, true)
+        }
         val result = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
-        val radius = side * MASK_RADIUS_RATIO
-        val rect = RectF(0f, 0f, side.toFloat(), side.toFloat())
-        val path = Path().apply {
-            addRoundRect(rect, radius, radius, Path.Direction.CW)
+        canvas.drawBitmap(square, 0f, 0f, null)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.save()
-        canvas.clipPath(path)
-        canvas.drawBitmap(square, null, rect, paint)
-        canvas.restore()
+        canvas.drawBitmap(scaledMask, 0f, 0f, paint)
         return result
     }
-
-    private const val MASK_RADIUS_RATIO = 0.24f
 
     /** 512x512 的 LSPosed launcher PNG（base64）。 */
     private val LAUNCHER_PNG_BASE64 =

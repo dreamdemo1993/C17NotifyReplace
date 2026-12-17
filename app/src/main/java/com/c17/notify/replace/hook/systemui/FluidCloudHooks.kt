@@ -315,8 +315,10 @@ internal class FluidCloudHooks(
     private fun isScopeRoot(view: View): Boolean = view.javaClass.simpleName in ROOT_VIEW_NAMES
 
     /**
-     * 只收应用图标控件：`img_primary`（胶囊/卡片都是它）和老模板的 `img_top_right_icon`。
-     * `CircleImageView` / `CircleImageLottieView` 是头像，`img_album_art` 是专辑封面，都不收。
+     * 只收应用图标控件：`img_primary`（胶囊/卡片都是它）、老模板的 `img_top_right_icon`，
+     * 以及 17.99 卡片模板的 `capsule_icon_*`（21:12 日志实证）。
+     * 注意只认 `ICON_IDS` 里的资源 id：`CircleImageLottieView#-1`（无 id 的头像）、
+     * `CircleImageView`、`img_album_art` 都不在 `ICON_IDS` 里，因此不会误收。
      */
     private fun collectAppIcons(scope: View): List<ImageView> {
         val out = ArrayList<ImageView>(2)
@@ -324,7 +326,11 @@ internal class FluidCloudHooks(
             if (depth > MAX_ICON_DEPTH || out.size >= MAX_ICONS) return
             if (view is ImageView) {
                 val id = resourceName(view)
-                if (id in ICON_IDS && view.drawable != null) out += view
+                if (id in ICON_IDS) {
+                    // drawable 可能晚贴（21:12 日志里 capsule_icon_* 当时还是 nodrawable），
+                    // 先收进来，applyScope 会在 drawable 就绪后重试。
+                    out += view
+                }
             }
             if (view is ViewGroup && out.size < MAX_ICONS) {
                 for (index in 0 until view.childCount) walk(view.getChildAt(index), depth + 1)
@@ -346,6 +352,9 @@ internal class FluidCloudHooks(
                 val cached = replacementFor(context, known, snapshot)
                 if (cached != null && icon.drawable === cached) continue
             }
+            // 图标控件的 drawable 可能还在异步加载中（21:12 日志 capsule_icon_* 当时是 nodrawable）：
+            // 不替换，留给后续几拍（150/850/1500ms）再试。
+            if (icon.drawable == null) continue
             var packageName = packageFor(icon, scope, icons, context)
             if (packageName == null) {
                 // 跳转卡片的 deep link 不在 Bundle / 卡片回调里，而是塞在视图字段/tag 中。
@@ -524,10 +533,10 @@ internal class FluidCloudHooks(
         }
     }
 
-    /** `img_top_right_icon` 是包了一层的 Lottie 容器，真图挂在它的位图子 View 上。 */
+    /** `img_top_right_icon` / `capsule_icon_*_lottie` 是包了一层的 Lottie 容器，真图挂在它的位图子 View 上。 */
     private fun iconTargets(icon: ImageView): List<ImageView> {
         val idName = resourceName(icon)
-        if (idName !in NESTED_ICON_IDS) return listOf(icon)
+        if (idName !in NESTED_ICON_IDS && idName !in LOTTIE_ICON_IDS) return listOf(icon)
         val asView: View = icon
         if (asView !is ViewGroup) return listOf(icon)
         val targets = ArrayList<ImageView>(2)
@@ -1132,6 +1141,12 @@ internal class FluidCloudHooks(
             "img_top_right_icon",
             "img_top_right_Immersive_icon",
             "img_top_right_immersive_icon",
+            // 21:12 日志：17.99 卡片模板里应用图标控件叫 capsule_icon_*（胶囊两端各一组），
+            // 不是老模板的 img_primary；CircleImageLottieView 也算（见 collectAppIcons）。
+            "capsule_icon_start_image",
+            "capsule_icon_end_image",
+            "capsule_icon_start_lottie",
+            "capsule_icon_end_lottie",
         )
 
         /** 这几类图标的真图挂在子 View 上，要连子 View 一起写。 */
@@ -1139,6 +1154,12 @@ internal class FluidCloudHooks(
             "img_top_right_icon",
             "img_top_right_Immersive_icon",
             "img_top_right_immersive_icon",
+        )
+
+        /** 这些 id 的图标控件是 Lottie 视图，真图可能挂在内部 bitmap 子 View 上。 */
+        val LOTTIE_ICON_IDS = setOf(
+            "capsule_icon_start_lottie",
+            "capsule_icon_end_lottie",
         )
 
         /** 卡片模型的 key：`0|<pkg>|<id>|null|<n>`，包名一定带点。 */
