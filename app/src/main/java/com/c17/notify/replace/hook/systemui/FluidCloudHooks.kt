@@ -330,7 +330,7 @@ internal class FluidCloudHooks(
 
     private fun fluidCloudEnabled(snapshot: RuntimeSnapshot): Boolean =
         snapshot.config.panelIconReplacementEnabled &&
-            snapshot.config.mcsNotifyIconEnabled &&
+            snapshot.config.mediaNotifyIconEnabled &&
             snapshot.resolver.panelThemeIconsEnabled()
 
     private fun reportSkip(scope: View, icon: ImageView, reason: String) {
