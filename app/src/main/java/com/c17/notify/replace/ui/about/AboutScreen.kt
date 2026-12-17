@@ -14,7 +14,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -22,9 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.c17.notify.replace.BuildConfig
 import com.c17.notify.replace.R
-import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
 import com.c17.notify.replace.ui.component.CardItem
-import com.c17.notify.replace.ui.component.blur.BlurredBar
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
 import com.c17.notify.replace.ui.component.groupedCardItems
 import com.c17.notify.replace.ui.home.HomeScreenState
@@ -35,6 +32,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
@@ -135,18 +133,14 @@ private fun SettingsMainScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
 
     Scaffold(
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
-                AdaptiveTopAppBar(
-                    title = stringResource(R.string.tab_settings),
-                    color = barColor,
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                title = stringResource(R.string.tab_settings),
+                backdrop = backdrop,
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         LazyColumn(

@@ -24,7 +24,7 @@ fun CardSegment(
     modifier: Modifier = Modifier,
     color: Color = MiuixTheme.colorScheme.surfaceContainer,
     contentColor: Color = MiuixTheme.colorScheme.onSurfaceContainer,
-    cornerRadius: Dp = 16.dp,
+    cornerRadius: Dp = 20.dp,
     topCornerRadius: Dp = if (isFirst) cornerRadius else 0.dp,
     bottomCornerRadius: Dp = if (isLast) cornerRadius else 0.dp,
     outerHorizontalPadding: Dp = 12.dp,

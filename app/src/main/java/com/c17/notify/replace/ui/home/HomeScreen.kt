@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,7 +77,6 @@ import com.c17.notify.replace.rules.RuleSourceType
 import com.c17.notify.replace.rules.readRuleSourceConfig
 import com.c17.notify.replace.rules.writeRuleSourceConfig
 import com.c17.notify.replace.ui.component.CardSegment
-import com.c17.notify.replace.ui.component.MiuixBlurredTopBar
 import com.c17.notify.replace.ui.component.rememberMiuixPageBackdrop
 import com.c17.notify.replace.ui.theme.C17NotifyReplaceTheme
 import kotlinx.coroutines.launch
@@ -93,8 +91,8 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -116,7 +114,6 @@ fun HomeScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberMiuixPageBackdrop()
-    val surfaceColor = MiuixTheme.colorScheme.surface
     var showRestartDialog by remember { mutableStateOf(false) }
     var showSourceDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -182,14 +179,12 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            MiuixBlurredTopBar(backdrop) {
-                TopAppBar(
-                    title = stringResource(R.string.app_name),
-                    largeTitle = stringResource(R.string.home_title),
-                    color = if (backdrop != null) Color.Transparent else surfaceColor,
-                    scrollBehavior = scrollBehavior,
-                )
-            }
+            GlassTopAppBar(
+                title = stringResource(R.string.app_name),
+                largeTitle = stringResource(R.string.home_title),
+                backdrop = backdrop,
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         LazyColumn(
@@ -528,6 +523,7 @@ private fun StatusHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
+        cornerRadius = 24.dp,
         insideMargin = PaddingValues(),
         colors = CardDefaults.defaultColors(
             color = spec.containerColor,
@@ -623,7 +619,7 @@ private fun SystemInfoCard(
         else -> stringResource(R.string.home_info_scopes_ready)
     }
     SmallTitle(text = stringResource(R.string.home_info_title))
-    CardSegment(isFirst = true, isLast = true) {
+    CardSegment(isFirst = true, isLast = true, cornerRadius = 20.dp) {
         InfoRow(
             title = stringResource(R.string.home_info_system_version),
             content = softwareVersionText.ifBlank { deviceText },
@@ -704,7 +700,7 @@ private fun RulesCard(
     )
 
     SmallTitle(text = stringResource(R.string.home_quick_actions))
-    CardSegment(isFirst = true, isLast = true) {
+    CardSegment(isFirst = true, isLast = true, cornerRadius = 20.dp) {
         ArrowPreference(
             title = when (state.syncStage) {
                 RuleSyncStage.Idle -> stringResource(R.string.button_sync_rules)
@@ -844,14 +840,14 @@ private fun statusHeroSpec(
     moduleVersionText: String,
 ): StatusHeroSpec {
     val frameworkConnection = state.frameworkConnection
-    val dark = isSystemInDarkTheme()
+    val scheme = MiuixTheme.colorScheme
     return when {
         frameworkConnection == null -> {
             StatusHeroSpec(
                 status = context.getString(R.string.status_hero_inactive_title),
                 versionLine = moduleVersionText,
-                accentColor = Color(0xFFFF453A),
-                containerColor = if (dark) Color(0xFF3A1A1A) else Color(0xFFFFEBEA),
+                accentColor = scheme.error,
+                containerColor = scheme.errorContainer,
                 icon = StatusIcons.ErrorOutline,
             )
         }
@@ -863,8 +859,8 @@ private fun statusHeroSpec(
                     moduleVersionText = moduleVersionText,
                     apiVersion = frameworkConnection.apiVersion,
                 ),
-                accentColor = Color(0xFFFF9500),
-                containerColor = if (dark) Color(0xFF3A2A12) else Color(0xFFFFF4E0),
+                accentColor = scheme.tertiaryContainerVariant,
+                containerColor = scheme.tertiaryContainer,
                 icon = StatusIcons.ErrorOutline,
             )
         }
@@ -876,8 +872,8 @@ private fun statusHeroSpec(
                     moduleVersionText = moduleVersionText,
                     apiVersion = frameworkConnection.apiVersion,
                 ),
-                accentColor = Color(0xFF36D167),
-                containerColor = if (dark) Color(0xFF1A3825) else Color(0xFFDFFAE4),
+                accentColor = scheme.primary,
+                containerColor = scheme.primaryContainer,
                 icon = StatusIcons.CheckCircleOutline,
             )
         }

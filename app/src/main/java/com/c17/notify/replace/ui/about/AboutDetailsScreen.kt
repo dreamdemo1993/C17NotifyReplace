@@ -78,12 +78,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -158,7 +159,7 @@ fun AboutDetailsScreen(
                         val layoutDirection = LocalLayoutDirection.current
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = stringResource(R.string.common_back),
                                 tint = colorScheme.onSurface,
                                 modifier = Modifier.graphicsLayer {
@@ -287,7 +288,7 @@ private fun AboutContent(
                         if (blurEnabled) {
                             Modifier.textureBlur(
                                 backdrop = backdrop,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 blurRadius = 150f,
                                 colors = BlurColors(blendColors = logoBlend),
                                 contentBlendMode = BlendMode.DstIn,
@@ -356,7 +357,7 @@ private fun AboutContent(
                                     if (blurEnabled) {
                                         Modifier.textureBlur(
                                             backdrop = backdrop,
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = RoundedCornerShape(20.dp),
                                             blurRadius = 60f,
                                             colors = BlurColors(blendColors = cardBlendColors),
                                             enabled = true,
@@ -390,7 +391,7 @@ private fun AboutContent(
                                     if (blurEnabled) {
                                         Modifier.textureBlur(
                                             backdrop = backdrop,
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = RoundedCornerShape(20.dp),
                                             blurRadius = 60f,
                                             colors = BlurColors(blendColors = cardBlendColors),
                                             enabled = true,
@@ -429,7 +430,7 @@ private fun AboutContent(
                                     if (blurEnabled) {
                                         Modifier.textureBlur(
                                             backdrop = backdrop,
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = RoundedCornerShape(20.dp),
                                             blurRadius = 60f,
                                             colors = BlurColors(blendColors = cardBlendColors),
                                             enabled = true,

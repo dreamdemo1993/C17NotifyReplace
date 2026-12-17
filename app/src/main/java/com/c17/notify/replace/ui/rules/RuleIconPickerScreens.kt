@@ -60,7 +60,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -104,7 +105,7 @@ internal fun IconPickerScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = MiuixIcons.ChevronBackward,
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(24.dp),
                         )
@@ -220,7 +221,7 @@ internal fun InstalledAppPickerScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = MiuixIcons.ChevronBackward,
+                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(24.dp),
                         )

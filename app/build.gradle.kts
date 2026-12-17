@@ -101,9 +101,10 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.miuix.ui.android)
-    implementation(libs.miuix.icons.android)
+    implementation(libs.miuix.icons.symbol.android)
     implementation(libs.miuix.preference.android)
     implementation(libs.miuix.blur.android)
+    implementation(libs.miuix.glass.android)
     implementation(libs.miuix.nav.android)
     testImplementation(libs.junit)
 }
