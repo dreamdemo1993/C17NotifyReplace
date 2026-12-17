@@ -7,18 +7,18 @@ import top.yukonga.miuix.kmp.material.asBrush
 import kotlin.math.cos
 import kotlin.math.sin
 
+// 调用方 BgEffectBackground 已用 isRuntimeShaderSupported() 守卫（API 33+），
+// 这里 RuntimeShader 是 miuix 0.9.5 的 @RequiresApi 包装，静态 lint 无法穿透该守卫。
+// 注意：@SuppressLint 不能标注在委托属性（by lazy）或无 backing field 的属性上，故放在类级。
+@SuppressLint("NewApi")
 internal class BgEffectPainter {
 
-    // 调用方 BgEffectBackground 已用 isRuntimeShaderSupported() 守卫（API 33+），
-    // 这里 RuntimeShader 是 miuix 0.9.5 的 @RequiresApi 包装，静态 lint 无法穿透该守卫。
-    @SuppressLint("NewApi")
     val runtimeShader by lazy {
         RuntimeShader(OS3_BG_FRAG).also {
             initStaticUniforms(it)
         }
     }
 
-    @SuppressLint("NewApi")
     val brush: Brush get() = runtimeShader.asBrush()
 
     private val resolution = FloatArray(2)
