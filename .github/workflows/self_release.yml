@@ -53,9 +53,17 @@ jobs:
           set -euo pipefail
           tag="${{ github.event.inputs.tag }}"
           [ -n "$tag" ] || tag="${GITHUB_REF_NAME}"
-          gh release create "$tag" \
-            "${RUNNER_TEMP}/C17NotifyReplace.apk" \
-            "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
-            --title "$tag" \
-            --generate-notes \
-            --target "$GITHUB_SHA"
+          # tag 被再次推送/force 更新时 release 可能已存在：更新资产而不是再 create 一次。
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              "${RUNNER_TEMP}/C17NotifyReplace.apk" \
+              "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
+              --clobber
+          else
+            gh release create "$tag" \
+              "${RUNNER_TEMP}/C17NotifyReplace.apk" \
+              "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
+              --title "$tag" \
+              --generate-notes \
+              --target "$GITHUB_SHA"
+          fi
