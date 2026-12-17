@@ -87,8 +87,30 @@ internal class NotificationPanelHooks(
     @Volatile
     private var lastHeaderContentSizePx = 0
 
-    /** See [oplusExtensions]: the host extender and the argument its bind used. */
-    private class OplusExtensionBinding(val extension: Any, val roundness: Boolean)
+    /**
+     * See [oplusExtensions]: the host extender and the argument its bind used.
+     *
+     * The extender holds its wrapper (`getBase()`) strongly and the wrapper is the map key, so a
+     * value that referenced the extender directly kept every entry alive for the life of the
+     * process — the weak key could never be collected while its own value pinned it. The weak
+     * reference breaks that cycle; a collected extender simply means the row is gone.
+     */
+    private class OplusExtensionBinding(extension: Any, val roundness: Boolean) {
+        private val ref = java.lang.ref.WeakReference(extension)
+        val extension: Any? get() = ref.get()
+    }
+
+    /**
+     * Records which extender belongs to which wrapper, so [armHostAvatarRetrigger] can call the
+     * host back even when `updateIconRoundness` never ran for this row: ColorOS 17.99 composes
+     * inside `resolveHeaderViewsPlus` and may not reach the roundness method at all.
+     */
+    private fun rememberExtension(oplusHeader: OplusHeaderMembers, extension: Any?) {
+        if (extension == null) return
+        val wrapper = runCatching { oplusHeader.getBase.invoke(extension) }.getOrNull() ?: return
+        if (oplusExtensions[wrapper]?.extension != null) return
+        oplusExtensions[wrapper] = OplusExtensionBinding(extension, roundness = true)
+    }
 
     fun install() {
         installOplusHeaderHooks()
@@ -210,13 +232,20 @@ internal class NotificationPanelHooks(
         hooks.install(setHideSensitive, "systemui.panel.row.setHideSensitive") { chain ->
             val result = chain.proceed()
             chain.instanceOrNull?.let { row ->
+                // The host calls this repeatedly with the same value (2026-12-17: once a minute per
+                // row, 115 `icon.reapplied` lines an hour), and every repeat re-ran the full
+                // re-apply pass below. Only a real flip of the flag — or the first call for a row —
+                // changes what the row shows, so repeats stop at the cheap public-layout check.
+                val flag = chain.args.firstOrNull { it is Boolean } as? Boolean
+                val previous = if (flag != null) hideSensitiveStates.put(row, flag) else null
+                val changed = flag == null || previous != flag
                 // The public layout is (re)inflated right after this call, so run once now and
                 // again after the next frames — the icon may not exist on the first pass yet.
                 applyHiddenContentIcon(row)
-                if (!isShowingPublicLayout(row)) {
+                if (changed && !isShowingPublicLayout(row)) {
                     reapplyAfterLeavingPublicForm(row)
                 }
-                (row as? View)?.let { view ->
+                if (flag != false) (row as? View)?.let { view ->
                     val snapshot = configuration.snapshot
                     view.post {
                         if (configuration.isCurrent(snapshot)) applyHiddenContentIcon(row)
@@ -232,6 +261,10 @@ internal class NotificationPanelHooks(
             result
         }
     }
+
+    /** Last hide-sensitive flag each row was seen with; see [installHiddenContentHooks]. */
+    private val hideSensitiveStates =
+        java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any, Boolean>())
 
     /**
      * True while the row is rendering its redacted layout. When the host cannot answer, the row is
@@ -775,7 +808,19 @@ internal class NotificationPanelHooks(
             )
             return
         }
-        val method = HostAvatarComposition.method(context) ?: run {
+        val resolution = HostAvatarComposition.probe(context)
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.HostAvatarProbe,
+            message = "角标诊断：头像合成器探测 -> ${resolution.resolvedName ?: "未找到"}",
+            attributes = mapOf(
+                "resolved" to (resolution.resolvedName ?: "null"),
+                "detail" to resolution.detail,
+                "candidates" to resolution.candidates.joinToString(","),
+            ),
+            occurrence = OccurrencePolicy.Once("panel:compose_probe"),
+        )
+        val method = resolution.method ?: run {
             diagnostics.memberMissing(
                 scope = "panel:compose_with_app_icon",
                 message = "未找到 createBackgroundWithAppIcon(...)，头像+角标合成钩子未安装",
@@ -952,9 +997,13 @@ internal class NotificationPanelHooks(
             val snapshot = configuration.snapshot
             if (!snapshot.config.panelIconReplacementEnabled) return@install chain.proceed()
             if (!snapshot.resolver.panelThemeIconsEnabled()) return@install chain.proceed()
-            val rowSbn = headerBadgeRow.get()
-            val rowContext = resolverContext(resolver, chain.instanceOrNull)
             val rawArgument = chain.args.firstOrNull { it is String } as? String
+            // 17.99 calls `getHeaderIconBadgeDrawable(key)` from `resolveHeaderViewsPlus` on
+            // whatever thread the bind runs on. When the ThreadLocal is empty the key is looked up
+            // in the rows this hook has already seen, so the badge still answers for the right
+            // notification instead of falling into the "no avatar row" branch below.
+            val rowSbn = headerBadgeRow.get() ?: rawArgument?.let { knownSbns.get(it) }
+            val rowContext = resolverContext(resolver, chain.instanceOrNull)
             val packageName = rowSbn?.packageName
                 ?: rawArgument?.let(::packageNameFromArgument)
                 ?: return@install chain.proceed()
@@ -1103,18 +1152,34 @@ internal class NotificationPanelHooks(
                 return@install chain.proceed()
             }
 
-            val replacement = snapshot.resolver.resolveThemeDrawableByPackage(context, packageName)
-                ?: return@install chain.proceed()
+            // No row context at all: the ThreadLocal was not armed and the key was never seen by
+            // the panel hooks. Never hand back a themed icon here — the host treats a non-null
+            // answer as a finished avatar composition, applies and re-caches it, and the row is
+            // pinned to the theme icon for the rest of the session. Leaving the host's own result
+            // alone is the only safe answer for a lookup this hook cannot attribute to a row.
             diagnostics.report(
                 level = DiagnosticLevel.Info,
-                event = DiagnosticEvent.PackageIconResolved,
-                message = "角标诊断：$packageName 无头像行（聚合摘要）已替换为主题图标",
-                attributes = mapOf("package" to packageName, "key" to (rowSbn?.key ?: rawArgument)),
-                occurrence = OccurrencePolicy.Once("header_badge_replaced:$packageName"),
+                event = DiagnosticEvent.HostAvatarProbe,
+                message = "角标诊断：$packageName 角标查询没有行上下文，保持宿主原结果",
+                attributes = mapOf(
+                    "package" to packageName,
+                    "key" to (rawArgument ?: "null"),
+                ),
+                occurrence = OccurrencePolicy.RateLimited("header_badge_no_row:$packageName", 5_000L),
             )
-            replacement
+            chain.proceed()
         }
     }
+
+    /**
+     * Notification keys this hook has seen a row for, bounded.
+     *
+     * `getHeaderIconBadgeDrawable` receives only the key (or, on some paths, the package name). A
+     * row that was rebound or queried from a background thread has no [headerBadgeRow] ThreadLocal;
+     * this map is what still lets the hook decide for that key. An unknown key is handed back to
+     * the host untouched (see the tail of [installHeaderBadgeDrawableHook]).
+     */
+    private val knownSbns = LruCache<String, StatusBarNotification>(128)
 
     /**
      * Notification keys whose badge cache entry this hook pinned to the theme icon. The entry is
@@ -1527,6 +1592,7 @@ internal class NotificationPanelHooks(
         val method = oplusHeader.applyExpandedCanvasIconWithBadge ?: return
         hooks.install(method, "systemui.panel.header.applyExpandedCanvasIconWithBadge") { chain ->
             val snapshot = configuration.snapshot
+            rememberExtension(oplusHeader, chain.instanceOrNull)
             val wrapper = chain.instanceOrNull?.let { extension ->
                 try {
                     oplusHeader.getBase.invoke(extension)
@@ -1539,6 +1605,25 @@ internal class NotificationPanelHooks(
             // a stale raw-app badge cached before the theme switch never survives; the photo
             // underneath is untouched.
             val composed = chain.args.getOrNull(0) as? Drawable
+            if (composed != null && wrapper != null) {
+                val probeSbn = runCatching { statusBarNotificationOfWrapper(wrapper) }.getOrNull()
+                if (probeSbn != null) {
+                    diagnostics.report(
+                        level = DiagnosticLevel.Info,
+                        event = DiagnosticEvent.HostAvatarProbe,
+                        message = "角标诊断：宿主写出合成图（${probeSbn.packageName}）",
+                        attributes = mapOf(
+                            "package" to probeSbn.packageName,
+                            "key" to probeSbn.key,
+                            "art" to composed.javaClass.name,
+                        ),
+                        occurrence = OccurrencePolicy.RateLimited(
+                            "panel:apply_composed_probe:${probeSbn.key}",
+                            1_000L,
+                        ),
+                    )
+                }
+            }
             if (composed != null && wrapper != null && isHostComposedIcon(composed)) {
                 try {
                     val sbn = statusBarNotificationOfWrapper(wrapper)
@@ -1598,6 +1683,7 @@ internal class NotificationPanelHooks(
         val method = oplusHeader.proxyOnContentUpdated ?: return
         hooks.install(method, "systemui.panel.header.proxyOnContentUpdated") { chain ->
             val result = chain.proceed()
+            rememberExtension(oplusHeader, chain.instanceOrNull)
             chain.instanceOrNull?.let { extension ->
                 try {
                     oplusHeader.getBase.invoke(extension)?.let { wrapper ->
@@ -1623,6 +1709,7 @@ internal class NotificationPanelHooks(
             val snapshot = configuration.snapshot
             if (!snapshot.config.panelIconReplacementEnabled) return@install chain.proceed()
             val extension = chain.instanceOrNull ?: return@install chain.proceed()
+            rememberExtension(oplusHeader, extension)
             val wrapper = try {
                 oplusHeader.getBase.invoke(extension)
             } catch (exception: Throwable) {
@@ -1791,14 +1878,35 @@ internal class NotificationPanelHooks(
         val method = oplusHeader.resolveHeaderViewsPlus ?: return
         hooks.install(method, "systemui.panel.header.resolveHeaderViewsPlus") { chain ->
             val previousBadgeRow = headerBadgeRow.get()
-            val rowSbn = chain.instanceOrNull?.let { extension ->
+            val extension = chain.instanceOrNull
+            rememberExtension(oplusHeader, extension)
+            val rowSbn = extension?.let {
                 try {
-                    oplusHeader.getBase.invoke(extension)?.let(::statusBarNotificationOfWrapper)
+                    oplusHeader.getBase.invoke(it)?.let(::statusBarNotificationOfWrapper)
                 } catch (_: Throwable) {
                     null
                 }
             }
             if (rowSbn != null) headerBadgeRow.set(rowSbn)
+            // Probe: the 17.99 log had a re-bind where the badge hook answered "已有头像" but the
+            // host never composed afterwards. Knowing whether this bind-time entry actually ran
+            // for that key is what separates "host never asked again" from "host asked and got
+            // nothing back".
+            rowSbn?.let { sbn ->
+                diagnostics.report(
+                    level = DiagnosticLevel.Info,
+                    event = DiagnosticEvent.HostAvatarProbe,
+                    message = "角标诊断：宿主进入 resolveHeaderViewsPlus（${sbn.packageName}）",
+                    attributes = mapOf(
+                        "package" to sbn.packageName,
+                        "key" to sbn.key,
+                    ),
+                    occurrence = OccurrencePolicy.RateLimited(
+                        "panel:resolve_plus_probe:${sbn.key}",
+                        1_000L,
+                    ),
+                )
+            }
             try {
                 chain.proceed()
             } finally {
@@ -1835,10 +1943,16 @@ internal class NotificationPanelHooks(
      * composition, an avatar, or anything that is not the bare app glyph. Such a row never needs
      * another host pass, and re-running `updateIconRoundness` on it would repaint the raw icon for
      * a frame.
+     *
+     * The module's own themed write is explicitly **not** host artwork: it is also "not the bare
+     * glyph", so without the claim check a row that the module themed on an earlier bind was
+     * mistaken for a host composition, the retrigger ladder returned at its first line, and the
+     * row kept the themed icon after its sender photo arrived (2026-12-17 11:56:00).
      */
     private fun slotHoldsHostArtwork(icon: ImageView, sbn: StatusBarNotification): Boolean {
         val shown = icon.drawable ?: return false
         if (isHostComposedIcon(shown)) return true
+        if (headerIconClaims.isCurrentClaim(icon, sbn.key, shown)) return false
         return !runCatching { looksLikeRawIcon(icon.context, sbn, shown) }.getOrDefault(false)
     }
 
@@ -1867,7 +1981,16 @@ internal class NotificationPanelHooks(
         sbn: StatusBarNotification,
         snapshot: RuntimeSnapshot,
     ) {
-        if (slotHoldsHostArtwork(icon, sbn)) return
+        if (slotHoldsHostArtwork(icon, sbn)) {
+            diagnostics.report(
+                level = DiagnosticLevel.Info,
+                event = DiagnosticEvent.HostAvatarYield,
+                message = "角标诊断：${sbn.packageName} 头像位已有宿主合成图，不再安排重触发",
+                attributes = mapOf("package" to sbn.packageName, "key" to sbn.key),
+                occurrence = OccurrencePolicy.Once("panel:avatar_retrigger_ready:${sbn.key}"),
+            )
+            return
+        }
         val key = sbn.key
         // A row that is detached mid-ladder never reaches its last beat, so its key would stay
         // claimed for the rest of the session. Bounded rather than pruned by time: the entries are
@@ -1884,15 +2007,18 @@ internal class NotificationPanelHooks(
                     // kept the key claimed and the 16:17 rebind armed nothing.
                     if (!configuration.isCurrent(snapshot)) {
                         avatarRetriggers.remove(key)
+                        reportRetriggerSkip(sbn, key, index, "配置已换代")
                         return@retrigger
                     }
                     if (!icon.isAttachedToWindow) {
                         avatarRetriggers.remove(key)
+                        reportRetriggerSkip(sbn, key, index, "行已脱离窗口")
                         return@retrigger
                     }
                     val current = runCatching { statusBarNotificationFromRow(rowView) }.getOrNull()
                     if (current == null || current.key != key) {
                         avatarRetriggers.remove(key)
+                        reportRetriggerSkip(sbn, key, index, "行已换绑其他通知")
                         return@retrigger
                     }
                     // Only a slot that still shows the bare glyph is worth another host pass:
@@ -1900,24 +2026,33 @@ internal class NotificationPanelHooks(
                     // already has its picture would flash it away for a frame.
                     if (slotHoldsHostArtwork(icon, sbn)) {
                         avatarRetriggers.remove(key)
+                        reportRetriggerSkip(sbn, key, index, "头像位已有宿主合成图")
                         return@retrigger
                     }
                     val binding = oplusExtensions[wrapper]
-                    val update = members.oplusHeader?.updateIconRoundness
-                    if (binding == null || update == null) {
-                        if (last) {
-                            avatarRetriggers.remove(key)
-                            diagnostics.report(
-                                level = DiagnosticLevel.Warning,
-                                event = DiagnosticEvent.MemberMissing,
-                                message = "角标诊断：${sbn.packageName} 找不到宿主 header 扩展，" +
-                                    "无法让宿主重试头像合成",
-                                attributes = mapOf("package" to sbn.packageName, "key" to key),
-                                occurrence = OccurrencePolicy.Once("panel:avatar_retrigger_missing:$key"),
-                            )
-                        }
+                    val oplusHeader = members.oplusHeader
+                    val update = oplusHeader?.updateIconRoundness
+                    val resolvePlus = oplusHeader?.resolveHeaderViewsPlus
+                    val extension = binding?.extension
+                    if (extension == null || (update == null && resolvePlus == null)) {
+                        avatarRetriggers.remove(key)
+                        diagnostics.report(
+                            level = DiagnosticLevel.Warning,
+                            event = DiagnosticEvent.MemberMissing,
+                            message = "角标诊断：${sbn.packageName} 找不到宿主 header 扩展或重跑入口，" +
+                                "无法让宿主重试头像合成",
+                            attributes = mapOf(
+                                "package" to sbn.packageName,
+                                "key" to key,
+                                "binding" to (binding != null).toString(),
+                                "update" to (update != null).toString(),
+                                "resolvePlus" to (resolvePlus != null).toString(),
+                            ),
+                            occurrence = OccurrencePolicy.Once("panel:avatar_retrigger_missing:$key"),
+                        )
                         return@retrigger
                     }
+                    val roundness = binding?.roundness ?: true
                     // Re-running the host method only helps while its own gate is the blocker.
                     // On 2026-11-09 07:24 it was not: the first WeChat message of the day kept the
                     // bare green glyph for five and a half minutes, all four beats returned
@@ -1935,6 +2070,7 @@ internal class NotificationPanelHooks(
                             icon.clearColorFilter()
                             icon.imageTintList = null
                             icon.setImageDrawable(composed)
+                            headerIconClaims.claim(icon, key, composed)
                             diagnostics.report(
                                 level = DiagnosticLevel.Info,
                                 event = DiagnosticEvent.HostAvatarReplace,
@@ -1986,24 +2122,108 @@ internal class NotificationPanelHooks(
                             return@retrigger
                         }
                     }
+                    // ColorOS 17.99 moved the avatar/badge composition out of
+                    // `updateIconRoundness` and into `resolveHeaderViewsPlus`, so re-running the
+                    // former is a no-op for avatars there (2026-12-17 11:51:17–11:51:25: three
+                    // beats, `roundness=false` each time, slot never changed). Prefer the bind-time
+                    // entry when this build exposes it and fall back to the roundness method
+                    // otherwise.
+                    val entry = if (resolvePlus != null) {
+                        "resolveHeaderViewsPlus"
+                    } else {
+                        "updateIconRoundness"
+                    }
                     diagnostics.report(
                         level = DiagnosticLevel.Info,
                         event = DiagnosticEvent.HostAvatarYield,
                         message = "角标诊断：${sbn.packageName} 头像位仍是原样图标，" +
-                            "第 ${index + 1} 次请宿主重跑合成（roundness=${binding.roundness}）",
+                            "第 ${index + 1} 次请宿主重跑合成（entry=$entry）",
                         attributes = mapOf(
                             "package" to sbn.packageName,
                             "key" to key,
                             "attempt" to (index + 1).toString(),
+                            "entry" to entry,
+                            "roundness" to roundness,
                         ),
                         occurrence = OccurrencePolicy.Once("panel:avatar_retrigger:$key:$index"),
                     )
-                    update.invoke(binding.extension, binding.roundness)
+                    if (resolvePlus != null) {
+                        resolvePlus.invoke(extension)
+                    } else if (update != null) {
+                        update.invoke(extension, roundness)
+                    }
                     if (last) avatarRetriggers.remove(key)
                 } catch (throwable: Throwable) {
                     reportCallbackFailure("panel:avatar_retrigger", throwable)
                 }
             }, delay)
+        }
+    }
+
+    /**
+     * One line per beat and reason: the 2026-12-17 log showed a yield whose ladder produced no
+     * attempt line at all, which made "armed and skipped" indistinguishable from "never armed".
+     */
+    private fun reportRetriggerSkip(
+        sbn: StatusBarNotification,
+        key: String,
+        index: Int,
+        reason: String,
+    ) {
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.HostAvatarYield,
+            message = "角标诊断：${sbn.packageName} 重触发第 ${index + 1} 拍跳过：$reason",
+            attributes = mapOf(
+                "package" to sbn.packageName,
+                "key" to key,
+                "attempt" to (index + 1).toString(),
+                "reason" to reason,
+            ),
+            occurrence = OccurrencePolicy.Once("panel:avatar_retrigger_skip:$key:$index:$reason"),
+        )
+    }
+
+    /**
+     * Asks the host to re-run its own bind-time header pass right away for a row whose slot still
+     * holds the module's themed icon after the notification turned out to carry a sender photo.
+     *
+     * ColorOS 17.99 composes "avatar + badge" inside `resolveHeaderViewsPlus()` and nowhere else;
+     * `updateIconRoundness` no longer composes. A re-post that attaches the photo does not re-run
+     * that method by itself, so the row kept the themed icon until the next message (2026-12-17
+     * 11:55:53 themed → 11:56:00 `contact-photo` → nothing). Invoking the host's own method is what
+     * its bind does, so the composition stays entirely the host's.
+     */
+    private fun requestHostAvatarPass(
+        rowView: View,
+        icon: ImageView,
+        wrapper: Any,
+        sbn: StatusBarNotification,
+        snapshot: RuntimeSnapshot,
+    ) {
+        val resolvePlus = members.oplusHeader?.resolveHeaderViewsPlus ?: return
+        rowView.post {
+            try {
+                if (configuration.isCurrent(snapshot) && icon.isAttachedToWindow) {
+                    val extension = oplusExtensions[wrapper]?.extension
+                    if (extension != null) {
+                        diagnostics.report(
+                            level = DiagnosticLevel.Info,
+                            event = DiagnosticEvent.HostAvatarYield,
+                            message = "角标诊断：${sbn.packageName} 头像已到位，立即请宿主重跑 " +
+                                "resolveHeaderViewsPlus",
+                            attributes = mapOf(
+                                "package" to sbn.packageName,
+                                "key" to sbn.key,
+                            ),
+                            occurrence = OccurrencePolicy.Once("panel:host_pass_now:${sbn.key}"),
+                        )
+                        resolvePlus.invoke(extension)
+                    }
+                }
+            } catch (throwable: Throwable) {
+                reportCallbackFailure("panel:host_avatar_pass", throwable)
+            }
         }
     }
 
@@ -2115,6 +2335,9 @@ internal class NotificationPanelHooks(
                 reportRowSkipped("no_sbn", row.javaClass.simpleName, snapshot)
                 return
             }
+            // Remember which notification a key belongs to so the badge hook can still attribute a
+            // `getHeaderIconBadgeDrawable(key)` lookup that arrives without a row ThreadLocal.
+            knownSbns.put(sbn.key, sbn)
             if (target == PanelIconTarget.Header) {
                 // A row that already shows the icon this module put there needs no second write: the
                 // add-time passes fire on every regroup, and re-writing for the same key only costs a
@@ -2125,7 +2348,10 @@ internal class NotificationPanelHooks(
                 ) {
                     return
                 }
-                headerIconClaims.release(icon)
+                // The claim is released where the slot is actually written (just before
+                // `applyRenderPlan` below), not here: a row that yields to the host must keep its
+                // claim so [slotHoldsHostArtwork] can tell the module's themed icon apart from a
+                // host composition.
             }
             // "Hide notification content" shows the public (redacted) layout instead of the avatar
             // composition; handle the icon there and stop before the avatar yield runs.
@@ -2168,6 +2394,16 @@ internal class NotificationPanelHooks(
                     val hostAvatar = HostAvatarPresence.evaluate(icon.context, sbn)
                     if (hostAvatar.renderable) {
                         headerPlaceholderGuards.remove(icon)?.stop()
+                        // Did the module itself paint this slot on an earlier bind? If so the
+                        // themed icon is still what the user sees, and the host only composes
+                        // avatars inside its own bind pass — which nothing re-runs for a re-post
+                        // that attaches the photo (2026-12-17 11:55:53 themed -> 11:56:00 photo,
+                        // row stayed themed until the next message). The claim is kept so
+                        // [slotHoldsHostArtwork] does not mistake our icon for the host's; it
+                        // invalidates itself as soon as the host writes anything else.
+                        val moduleIcon = icon.drawable?.let { shown ->
+                            headerIconClaims.isCurrentClaim(icon, sbn.key, shown)
+                        } == true
                         diagnostics.report(
                             level = DiagnosticLevel.Debug,
                             event = DiagnosticEvent.HostAvatarYield,
@@ -2178,6 +2414,7 @@ internal class NotificationPanelHooks(
                                 "key" to sbn.key,
                                 "verdict" to hostAvatar.reason,
                                 "provisional" to hostAvatar.provisional.toString(),
+                                "moduleIcon" to moduleIcon.toString(),
                             ),
                             occurrence = OccurrencePolicy.Once("panel:native_avatar:${sbn.key}"),
                         )
@@ -2190,7 +2427,12 @@ internal class NotificationPanelHooks(
                         // same conversation composed normally). The host is asked again on a ladder
                         // and, from the second beat on, the picture is composed with the host's own
                         // composer — see [armHostAvatarRetrigger].
-                        rowView?.let { armHostAvatarRetrigger(it, icon, wrapper, sbn, snapshot) }
+                        rowView?.let { view ->
+                            if (moduleIcon) {
+                                requestHostAvatarPass(view, icon, wrapper, sbn, snapshot)
+                            }
+                            armHostAvatarRetrigger(view, icon, wrapper, sbn, snapshot)
+                        }
                         return
                     }
                     // A personal-message row with nothing to compose from would keep the bare app
@@ -2244,7 +2486,17 @@ internal class NotificationPanelHooks(
                     // [armAvatarUndoRecheck] re-asks the notification once the app has had time to
                     // attach a photo. A photo that is already there keeps the old behaviour — see
                     // [guardHeaderIfHostSkipsAvatar] — because there the wait can still pay off.
-                    if (!verdict.renderable) {
+                    //
+                    // A *provisional* verdict ("maybe no photo yet") is exactly the first message
+                    // of a conversation: WeChat posts the text first and attaches the sender photo
+                    // seconds later. Painting the themed icon here immediately (what this used to
+                    // do) meant the row was always occupied by the module before the photo arrived,
+                    // and the re-post only yielded without anything re-running the host's bind
+                    // composition. So provisional rows get the short observation window of
+                    // [guardHeaderIfHostSkipsAvatar] instead: it demotes at
+                    // [PROVISIONAL_DEMOTE_AFTER_MILLIS] when no photo shows up, and composes /
+                    // yields as soon as one does.
+                    if (!verdict.renderable && !verdict.provisional) {
                         // The host can compose between the post and this bind (its contact-store
                         // pass is asynchronous). A composition already in the slot is the avatar
                         // the user wants; painting over it would lose it until the next re-post.
@@ -2322,6 +2574,7 @@ internal class NotificationPanelHooks(
             // collapse from group to single row, a shade re-layout). Holding on to it lets the
             // header guard recognise that repaint by content instead of guessing what it is.
             val hostArtwork = if (target == PanelIconTarget.Header) icon.drawable else null
+            if (target == PanelIconTarget.Header) headerIconClaims.release(icon)
             icon.applyRenderPlan(plan, target)
             if (target == PanelIconTarget.OplusGroupSummary) {
                 reportGroupSummaryAnchor(icon, row, sbn, "panelIcon")
@@ -2954,6 +3207,10 @@ internal class NotificationPanelHooks(
                         icon.clearColorFilter()
                         icon.imageTintList = null
                         icon.setImageDrawable(composed)
+                        // A composed avatar is host geometry but the module's write; the claim
+                        // keeps [slotHoldsHostArtwork] from treating it as a finished host picture
+                        // when the notification is re-evaluated.
+                        headerIconClaims.claim(icon, sbn.key, composed)
                         diagnostics.report(
                             level = DiagnosticLevel.Info,
                             event = DiagnosticEvent.HostAvatarReplace,
@@ -3318,6 +3575,7 @@ internal class NotificationPanelHooks(
             }.getOrNull() ?: return
             val previous = icon.drawable
             icon.applyRenderPlan(latestPlan, PanelIconTarget.Header)
+            icon.drawable?.let { written -> headerIconClaims.claim(icon, latestSbn.key, written) }
             headerPlaceholderGuards
                 .put(icon, HeaderPlaceholderGuard(icon, row, latestSbn, latest, latestPlan, previous))
                 ?.stop()
@@ -3409,6 +3667,10 @@ internal class NotificationPanelHooks(
                 icon.imageTintList = null
                 icon.setImageDrawable(themedNow)
             }
+            // Record the write like every other themed write does: a guard-painted themed icon is
+            // the module's, and [slotHoldsHostArtwork] / the yield branch rely on the claim to
+            // tell it apart from a host composition when the sender photo arrives later.
+            icon.drawable?.let { written -> headerIconClaims.claim(icon, sbn.key, written) }
             return true
         }
 

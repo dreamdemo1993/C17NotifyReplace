@@ -2,7 +2,10 @@ package com.c17.notify.replace.hook.systemui
 
 import android.content.SharedPreferences
 import android.service.notification.StatusBarNotification
+import com.c17.notify.replace.diagnostics.DiagnosticEvent
+import com.c17.notify.replace.diagnostics.DiagnosticLevel
 import com.c17.notify.replace.diagnostics.Diagnostics
+import com.c17.notify.replace.diagnostics.OccurrencePolicy
 import com.c17.notify.replace.hook.HookRegistrar
 import com.c17.notify.replace.hook.icon.OplusIconConfigurationReader
 import com.c17.notify.replace.hook.icon.ThemeIconProvider
@@ -141,6 +144,33 @@ internal class SystemUiRuntime(
         installFeature("panel") {
             SystemUiMembers.resolvePanel(classLoader, diagnostics)?.let { members ->
                 NotificationPanelHooks(
+                    hooks = hooks,
+                    diagnostics = diagnostics,
+                    configuration = configuration,
+                    members = members,
+                ).install()
+            }
+        }
+
+        // Read-only structure probe for fluid cloud (Pantanal Seedling): logs the plugin view
+        // tree, model fields and bundle keys; writes nothing. Kept separate from "panel" so a
+        // renamed Seedling container only disables the probe.
+        installFeature("fluid_cloud_probe") {
+            SystemUiMembers.resolveFluidCloud(classLoader, diagnostics)?.let { members ->
+                diagnostics.report(
+                    level = DiagnosticLevel.Info,
+                    event = DiagnosticEvent.FluidCloudProbe,
+                    message = "流体云探针：观测点已解析",
+                    attributes = mapOf(
+                        "container" to members.containerAttached.declaringClass.name,
+                        "bundles" to members.pluginBundles.size.toString(),
+                        "cards" to members.cardCallbacks.size.toString(),
+                        "pluginAdded" to (members.pluginAdded != null).toString(),
+                        "addView" to (members.addView != null).toString(),
+                    ),
+                    occurrence = OccurrencePolicy.Once("fluid_cloud_probe:resolved"),
+                )
+                FluidCloudProbeHooks(
                     hooks = hooks,
                     diagnostics = diagnostics,
                     configuration = configuration,

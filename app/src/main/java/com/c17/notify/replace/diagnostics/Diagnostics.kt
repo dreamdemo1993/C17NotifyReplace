@@ -26,6 +26,8 @@ internal enum class DiagnosticEvent(val id: String) {
     PanelRowSkipped("icon.row_skipped"),
     HostAvatarYield("icon.host_avatar_yield"),
     HostAvatarReplace("icon.host_avatar_replace"),
+    HostAvatarProbe("icon.host_avatar_probe"),
+    FluidCloudProbe("fluid_cloud.probe"),
     PackageIconResolved("icon.package_icon_resolved"),
     GameAssistantIconReplaced("games.icon_replaced"),
     GameAssistantIconSkipped("games.icon_skipped"),
