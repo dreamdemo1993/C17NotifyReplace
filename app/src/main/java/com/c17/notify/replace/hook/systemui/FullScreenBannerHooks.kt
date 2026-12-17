@@ -196,7 +196,7 @@ internal class FullScreenBannerHooks(
         if (!snapshot.resolver.panelThemeIconsEnabled()) return null
         val sbn = statusBarNotificationFrom(entry) ?: return null
         return try {
-            snapshot.resolver.resolvePanelThemeDrawable(context, sbn)
+            snapshot.resolver.resolveThemeDrawableByPackage(context, sbn.packageName)
                 ?.takeIf { configuration.isCurrent(snapshot) }
         } catch (exception: Throwable) {
             null

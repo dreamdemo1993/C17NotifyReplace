@@ -8,10 +8,7 @@ import android.service.notification.StatusBarNotification
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import com.c17.notify.replace.diagnostics.DiagnosticEvent
-import com.c17.notify.replace.diagnostics.DiagnosticLevel
 import com.c17.notify.replace.diagnostics.Diagnostics
-import com.c17.notify.replace.diagnostics.OccurrencePolicy
 import com.c17.notify.replace.hook.memberMissing
 import com.c17.notify.replace.hook.reflect.Reflection
 import java.lang.reflect.Field
@@ -140,26 +137,6 @@ internal data class PackageIconResolverMembers(
 internal data class RefreshMembers(
     val attach: Method?,
     val refreshNotifications: Method?,
-)
-
-/**
- * ColorOS 流体云（Pantanal Seedling）在 SystemUI 侧的观测点，**只读探针**使用，不做任何替换。
- *
- * 卡片本体由 `com.android.systemui.plugins.statusbar.SeedlingPlugin` 的实现渲染。插件 APK 被
- * 加载进 SystemUI 进程，但它的类不在 SystemUI dex 里，所以这里只能挂 SystemUI 侧的容器
- * （`CapsulePluginContainer`）与插件通信 Bundle 的出口。
- */
-internal data class FluidCloudMembers(
-    /** `CapsulePluginContainer.onAttachedToWindow()` — 胶囊视图进入窗口，插件随后填充子树。 */
-    val containerAttached: Method,
-    /** `CapsulePluginContainerController.onPluginAdded(...)` — 插件实例装上的时刻。 */
-    val pluginAdded: Method?,
-    /** `SeedlingCardCache.onShow/onUpdateData/onHide(Context, SeedlingCard, ...)` — 卡片的生命周期。 */
-    val cardCallbacks: List<Method>,
-    /** `ViewGroup.addView(View, int, LayoutParams)` — 插件 View 进入宿主容器的唯一必经点。 */
-    val addView: Method?,
-    /** `SeedlingPluginCallUtils.getBundle(...)` 的全部重载，用来观察卡片数据的键。 */
-    val pluginBundles: List<Method>,
 )
 
 /**
@@ -892,83 +869,6 @@ internal object SystemUiMembers {
     }
 
     /**
-     * 流体云只读探针的观测点。找不到容器不报错（`memberMissing` 只是 Warning，用来在日志里
-     * 留下"这个版本连类名都变了"的痕迹），返回 null 时探针整体跳过。
-     */
-    fun resolveFluidCloud(
-        classLoader: ClassLoader,
-        diagnostics: Diagnostics,
-    ): FluidCloudMembers? {
-        val container = loadOptional(FLUID_CLOUD_CAPSULE_CONTAINER, classLoader) ?: run {
-            diagnostics.memberMissing(
-                scope = "systemui:fluid_cloud:container",
-                message = "未找到流体云胶囊容器 $FLUID_CLOUD_CAPSULE_CONTAINER，流体云探针未安装",
-            )
-            // Also on the traced channel: the memberMissing line above is a Warning and release
-            // builds drop it, which would make "probe not installed" look like "no fluid cloud".
-            diagnostics.report(
-                level = DiagnosticLevel.Info,
-                event = DiagnosticEvent.FluidCloudProbe,
-                message = "流体云探针：未找到胶囊容器，探针未安装",
-                attributes = mapOf("container" to FLUID_CLOUD_CAPSULE_CONTAINER),
-                occurrence = OccurrencePolicy.Once("fluid_cloud_probe:no_container"),
-            )
-            return null
-        }
-        val attached = Reflection.findAnyMethod(container, "onAttachedToWindow", Void.TYPE) ?: run {
-            diagnostics.memberMissing(
-                scope = "systemui:fluid_cloud:attach",
-                message = "流体云胶囊容器没有 onAttachedToWindow，流体云探针未安装",
-            )
-            return null
-        }
-        // 插件通信入口只是附加信息：拿不到也不影响探针，因此不报缺失。
-        val pluginBundles = loadOptional(FLUID_CLOUD_PLUGIN_CALL_UTILS, classLoader)
-            ?.declaredMethods
-            ?.filter {
-                it.name == "getBundle" &&
-                    android.os.Bundle::class.java.isAssignableFrom(it.returnType)
-            }
-            ?.onEach { it.isAccessible = true }
-            ?.sortedBy { it.parameterTypes.size }
-            .orEmpty()
-        val pluginAdded = loadOptional(FLUID_CLOUD_CAPSULE_CONTAINER_CONTROLLER, classLoader)
-            ?.let { Reflection.findAnyMethod(it, "onPluginAdded") }
-        val cardCallbacks = loadOptional(FLUID_CLOUD_CARD_CACHE, classLoader)
-            ?.declaredMethods
-            ?.filter {
-                it.name in FLUID_CLOUD_CARD_CALLBACKS &&
-                    it.parameterTypes.size >= 2 &&
-                    Context::class.java.isAssignableFrom(it.parameterTypes[0])
-            }
-            ?.onEach { it.isAccessible = true }
-            ?.toList()
-            .orEmpty()
-        return FluidCloudMembers(
-            containerAttached = attached,
-            pluginAdded = pluginAdded,
-            cardCallbacks = cardCallbacks,
-            addView = fluidCloudAddView(),
-            pluginBundles = pluginBundles,
-        )
-    }
-
-    /**
-     * `addView(View, int, LayoutParams)` 是 ViewGroup 的最终实现，其余重载都会转到它。框架方法
-     * 直接取即可，不需要目标进程里的类。
-     */
-    private fun fluidCloudAddView(): Method? = try {
-        android.view.ViewGroup::class.java.getDeclaredMethod(
-            "addView",
-            android.view.View::class.java,
-            Int::class.javaPrimitiveType!!,
-            android.view.ViewGroup.LayoutParams::class.java,
-        ).apply { isAccessible = true }
-    } catch (_: Exception) {
-        null
-    }
-
-    /**
      * `oplus.android.OplusCommonInjector.applyConfigurationToResourcesForResourcesManager(Configuration, int)`
      * — every ColorOS process funnels resource application through it, `int` being the changed flags.
      */
@@ -1601,15 +1501,6 @@ internal object SystemUiMembers {
         "com.oplus.systemui.statusbar.notification.util.OplusNotificationSmallIconUtil"
     /** ColorOS 进程应用新配置的通用注入类，主题/图标样式变化只能在这里看到标志位。 */
     private const val OPLUS_COMMON_INJECTOR = "oplus.android.OplusCommonInjector"
-    /** 流体云（Pantanal Seedling）在 SystemUI 侧的胶囊容器。 */
-    private const val FLUID_CLOUD_CAPSULE_CONTAINER =
-        "com.oplus.systemui.statusbar.seeding.CapsulePluginContainer"
-    private const val FLUID_CLOUD_CAPSULE_CONTAINER_CONTROLLER =
-        "com.oplus.systemui.statusbar.seeding.CapsulePluginContainerController"
-    private const val FLUID_CLOUD_CARD_CACHE = "com.oplus.pantanal.seedling.cache.SeedlingCardCache"
-    private val FLUID_CLOUD_CARD_CALLBACKS = setOf("onShow", "onHide", "onUpdateData", "onHostChange")
-    private const val FLUID_CLOUD_PLUGIN_CALL_UTILS =
-        "com.oplus.systemui.statusbar.seeding.SeedlingPluginCallUtils"
     private const val AOD_NOTIFICATION_LAYOUT =
         "com.oplus.systemui.aod.aodclock.off.notification.NotificationLayout"
     private const val LOCK_SCREEN_NOTIFICATION_ICON_DATA =

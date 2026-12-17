@@ -143,9 +143,6 @@ private val TRACED_EVENTS = setOf(
     // One line per process (or per card) answering "which composer does this ColorOS build
     // actually expose" — the class name moved in 17.99 and the release log has to say where.
     DiagnosticEvent.HostAvatarProbe,
-    // Read-only fluid-cloud (Pantanal Seedling) structure probe: view tree, model fields and
-    // plugin bundle keys. Never writes an icon; bounded per process at the call site.
-    DiagnosticEvent.FluidCloudProbe,
     DiagnosticEvent.IconReapplied,
     DiagnosticEvent.PackageIconResolved,
     // Rate-limited to one line per reason per minute, and the only record that tells "the row was

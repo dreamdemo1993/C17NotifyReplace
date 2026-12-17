@@ -1153,7 +1153,7 @@ internal class NotificationPanelHooks(
                 // icon via `putHeaderIconBadgeDrawable`; when the app later attaches the photo and
                 // re-posts, the renderable branch above detects it and evicts that cache entry,
                 // letting the host recompose "avatar + badge" for the same notification.
-                val replacement = snapshot.resolver.resolvePanelThemeDrawable(context, rowSbn)
+                val replacement = snapshot.resolver.resolveThemeDrawableByPackage(context, packageName)
                 if (replacement != null) {
                     themedBadgeRows.put(rowSbn.key, true)
                     diagnostics.report(
@@ -1659,7 +1659,7 @@ internal class NotificationPanelHooks(
                         snapshot.resolver.panelThemeIconsEnabled() &&
                         snapshot.resolver.shouldProcessPanelNotification(context, sbn)
                     ) {
-                        val themed = snapshot.resolver.resolvePanelThemeDrawable(context, sbn)
+                        val themed = snapshot.resolver.resolveThemeDrawableByPackage(context, sbn.packageName)
                         if (themed != null) {
                             Reflection.findMethodReturning(
                                 composed.javaClass,
@@ -3674,7 +3674,7 @@ internal class NotificationPanelHooks(
                 return true
             }
             val themedNow = themed ?: snapshot.resolver
-                .resolvePanelThemeDrawable(icon.context, sbn)
+                .resolveThemeDrawableByPackage(icon.context, sbn.packageName)
                 ?.also {
                     themed = it
                     writes = 0
@@ -3910,7 +3910,7 @@ internal class NotificationPanelHooks(
             }
             // Re-resolve on each repair: the theme icon may have been a transient blank at bind,
             // and [ThemeIconProvider] refuses to cache one, so a later lookup can still succeed.
-            val themed = snapshot.resolver.resolvePanelThemeDrawable(icon.context, sbn)
+            val themed = snapshot.resolver.resolveThemeDrawableByPackage(icon.context, sbn.packageName)
             if (themed == null) return true
             lastRepairAt = now
             repairs++

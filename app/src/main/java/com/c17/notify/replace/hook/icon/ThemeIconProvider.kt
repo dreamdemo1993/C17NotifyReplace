@@ -51,93 +51,8 @@ internal class ThemeIconProvider(
     private var apiResolved = false
 
     fun resolve(context: Context, sbn: StatusBarNotification): Bitmap? {
-        val rawPackage = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
-        // LSPosed 的「Xposed 模块已更新」通知以 package="android" 发出，tag 才是真正来源，
-        // 主题引擎按 android 解析只会给默认占位图（粉色块）。LSPosed Manager 又没有独立安装包
-        // （Activity 注入在 com.android.shell 里，PackageManager 查不到 org.lsposed.manager），
-        // 所以直接用内嵌的 LSPosed launcher 图标并套主题遮罩（LsposedIcon），不再走主题引擎。
-        if (isLspModuleUpdatedNotification(sbn, rawPackage)) {
-            val themeMask = currentThemeMask(context)
-            val themed = LsposedIcon.themedDrawable(context, themeMask)?.let { drawable ->
-                drawable.toBitmapSafe()
-            }
-            if (themed != null) {
-                diagnostics.report(
-                    level = DiagnosticLevel.Info,
-                    event = DiagnosticEvent.PackageIconResolved,
-                    message = "角标诊断：LSP 模块更新通知使用内嵌 LSPosed 图标 + 主题遮罩",
-                    attributes = mapOf("package" to LSPOSED_MANAGER_PACKAGE, "key" to sbn.key),
-                    occurrence = OccurrencePolicy.Once("lsp_themed_icon:${sbn.key}"),
-                )
-                return themed
-            }
-        }
-        return resolveByPackage(context, rawPackage, sbn.user, sbn.publicUserId)
-    }
-
-    private fun isLspModuleUpdatedNotification(
-        sbn: StatusBarNotification,
-        packageName: String,
-    ): Boolean = packageName == "android" &&
-        sbn.notification?.channelId == "lsposed_module_updated"
-
-    @Suppress("DEPRECATION")
-    private fun Drawable.toBitmapSafe(): Bitmap? = try {
-        (this as? android.graphics.drawable.BitmapDrawable)?.bitmap
-    } catch (_: Throwable) {
-        null
-    }
-
-    /**
-     * 当前主题遮罩形状：从系统主题图标的 alpha 通道提取（透明角就是遮罩外形），
-     * 不自己画形状。先试缓存里已有的主题图标，再试几个常见应用的主题图标。
-     * 取不到时返回 null，LsposedIcon 会直接用原图（不套遮罩）。
-     */
-    private fun currentThemeMask(context: Context): Bitmap? {
-        // 1) 缓存命中优先：任何已解析的主题图标 alpha 形状都等于当前主题遮罩。
-        val cached = firstCachedThemedBitmap()
-        if (cached != null) return extractAlphaMask(cached)
-        // 2) 用常见应用的主题图标现取一份（微信/哔哩哔哩/抖音，多数系统都有主题图标）。
-        for (candidate in THEME_MASK_CANDIDATE_PACKAGES) {
-            val bitmap = resolveByPackage(context, candidate) ?: continue
-            val mask = extractAlphaMask(bitmap) ?: continue
-            return mask
-        }
-        return null
-    }
-
-    private fun firstCachedThemedBitmap(): Bitmap? {
-        val snapshot = cache.snapshot()
-        for ((_, entry) in snapshot) {
-            val hit = (entry.result as? CacheResult.Hit)?.bitmap ?: continue
-            if (!entry.isExpired()) return hit
-        }
-        return null
-    }
-
-    /**
-     * 把主题图标的 alpha 通道抽成遮罩位图：alpha >= 阈值的位置保留原 alpha，其余置 0。
-     * 得到的是一张「形状位图」，调用方用 SRC_IN 叠到目标 launcher 上。
-     */
-    private fun extractAlphaMask(source: Bitmap): Bitmap? {
-        val width = source.width
-        val height = source.height
-        if (width <= 0 || height <= 0) return null
-        val pixels = IntArray(width * height)
-        source.getPixels(pixels, 0, width, 0, 0, width, height)
-        var anyOpaque = false
-        for (index in pixels.indices) {
-            val alpha = pixels[index] ushr 24
-            if (alpha >= MASK_ALPHA_THRESHOLD) {
-                anyOpaque = true
-            }
-            // 保留原 alpha，颜色无关，只留形状。
-            pixels[index] = (alpha shl 24) or 0x00FFFFFF
-        }
-        if (!anyOpaque) return null
-        val mask = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        mask.setPixels(pixels, 0, width, 0, 0, width, height)
-        return mask
+        val packageName = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
+        return resolveByPackage(context, packageName, sbn.user, sbn.publicUserId)
     }
 
     /**
@@ -159,12 +74,6 @@ internal class ThemeIconProvider(
         user: UserHandle?,
         userId: Int,
     ): Bitmap? = try {
-        // 这里**不再**按包名一刀切拒绝系统包。
-        // 2026-12-17 18:18 (911432f) 曾加过 `android` / `com.android.systemui` 直接 return null
-        // 来修 LSP 的粉色块，但它位于所有主题解析的统一入口：任何以系统包发出的通知
-        // （android 系统通知、SystemUI 自身通知）都会整条退回原生图标，用户看到的就是
-        // 「下拉栏全是原生图标、主题功能失效」。LSP 那条通知改由 resolve() 里按 channel
-        // 精确特判（映射到 LSPOSED_MANAGER_PACKAGE）处理，系统包交给主题引擎自己判空。
         val configuration = iconConfiguration.read(context)
         val key = CacheKey(
             packageName = packageName,
@@ -790,14 +699,6 @@ internal class ThemeIconProvider(
     }
 
     private companion object {
-        const val LSPOSED_MANAGER_PACKAGE = "org.lsposed.manager"
-        const val MASK_ALPHA_THRESHOLD = 1
-        // 常见应用：用它们主题图标的 alpha 形状当当前主题遮罩的取样来源。
-        val THEME_MASK_CANDIDATE_PACKAGES = listOf(
-            "com.tencent.mm",
-            "tv.danmaku.bili",
-            "com.ss.android.ugc.aweme",
-        )
         const val UX_ICON_PACKAGE_MANAGER_EXT = "android.app.UxIconPackageManagerExt"
         const val ICON_CONTENT_RATIO = 1f
         const val OPAQUE_ALPHA_THRESHOLD = 8
