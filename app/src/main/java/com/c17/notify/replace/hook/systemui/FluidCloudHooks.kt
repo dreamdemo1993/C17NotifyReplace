@@ -3,6 +3,8 @@ package com.c17.notify.replace.hook.systemui
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -94,7 +96,21 @@ internal class FluidCloudHooks(
     private var launcherPackages: Set<String>? = null
 
     @Volatile
+    private var browserPackages: Set<String>? = null
+
+    @Volatile
     private var hostApplication: Context? = null
+
+    /**
+     * 「打开 XX App」跳转卡片由 ColorOS 文本意图服务下发，视图树里没有任何应用包名（只有
+     * `V.E` 之类的混淆类），只能从插件 Bundle / SeedlingCard 模型携带的 deep link / URL
+     * 反查目标应用。这里缓存反查结果，带 TTL，且只有唯一命中时才用。
+     */
+    private val linkPackages = LinkedHashMap<String, Long>()
+
+    /** 只读诊断：已 dump 过的 Bundle / 卡片模型键，避免重复刷日志。 */
+    private val seenDataKeys = Collections.synchronizedSet(HashSet<String>())
+    private var dataProbeCount = 0
 
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
@@ -126,6 +142,10 @@ internal class FluidCloudHooks(
         for (method in members.pluginBundles) {
             hooks.install(method, "systemui.fluid_cloud.plugin_bundle") { chain ->
                 val result = chain.proceed()
+                (result as? Bundle)?.let { bundle ->
+                    harvestLinks(bundle)
+                    probeBundle(bundle)
+                }
                 containerRef?.get()?.let { container -> scheduleApply(container, 120L) }
                 result
             }
@@ -134,6 +154,11 @@ internal class FluidCloudHooks(
         for (method in members.cardCallbacks) {
             hooks.install(method, "systemui.fluid_cloud.card_${method.name}") { chain ->
                 val result = chain.proceed()
+                // SeedlingCard 模型（第二个参数）比 Bundle 更接近跳转数据：只读挖链接。
+                chain.args.getOrNull(1)?.let { card ->
+                    harvestLinksFromObject(card)
+                    probeCard(card)
+                }
                 containerRef?.get()?.let { container -> scheduleApply(container, 150L) }
                 result
             }
@@ -497,6 +522,18 @@ internal class FluidCloudHooks(
             depth++
             if (reachedScope) aboveScope++
         }
+        // 「打开 XX App」跳转卡片由文本意图服务下发，视图树里只有混淆类（V.E），拿不到
+        // 包名。最后再试从卡片 deep link 反查到的目标应用：只在单图标、唯一命中时用。
+        // 关键闸门：只要候选里出现系统/Provider 包（热点卡片就是 com.oplus.wirelesssettings
+        // + CardProvider），一律不套链接包名，避免重演热点被微信图标覆盖的问题。
+        if (icons.size == 1) {
+            val raw = candidatePackages(icon)
+            val hasSystemCandidate = raw.any {
+                it.startsWith("com.oplus.") || it.startsWith("com.android.") ||
+                    it.startsWith("android.") || it.endsWith("Provider")
+            }
+            if (!hasSystemCandidate) recentLinkPackage(context)?.let { return it }
+        }
         return null
     }
 
@@ -709,6 +746,175 @@ internal class FluidCloudHooks(
         view.id.toString()
     }
 
+    // ------------------------------------------------------------------ 跳转卡片（文本意图）
+
+    /** 从插件 Bundle 挖 deep link / Intent / 包名，反查目标应用。 */
+    private fun harvestLinks(bundle: Bundle) {
+        val found = LinkedHashSet<String>()
+        val visited = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        try {
+            for (key in bundle.keySet()) {
+                val value = runCatching { bundle.get(key) }.getOrNull() ?: continue
+                if (value is Intent) {
+                    value.`package`?.let { found += it }
+                    value.component?.packageName?.let { found += it }
+                }
+                harvestValue(value, 0, found, visited)
+                collectLinksFromText(value.toString(), found)
+                if (found.size >= MAX_PACKAGES) break
+            }
+        } catch (_: Throwable) {
+            // Bundle 形态变化不影响主流程。
+        }
+        rememberLinks(found)
+    }
+
+    /** SeedlingCard 模型比 Bundle 更接近跳转数据：同一套有界反射再挖一遍。 */
+    private fun harvestLinksFromObject(card: Any) {
+        val found = LinkedHashSet<String>()
+        val visited = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        try {
+            harvestFromObject(card, 0, found, visited)
+            collectLinksFromText(card.toString(), found)
+        } catch (_: Throwable) {
+            // 单个模型反射失败不影响其它卡片。
+        }
+        rememberLinks(found)
+    }
+
+    private fun collectLinksFromText(text: String, out: MutableSet<String>) {
+        if (text.length > MAX_MODEL_TEXT_LENGTH) return
+        for (match in URL_TOKEN.findAll(text)) {
+            if (out.size >= MAX_PACKAGES) return
+            out += match.value
+        }
+    }
+
+    /**
+     * 把挖到的 token 归一成目标应用包名：URL 交给包管理器反查，字符串按桌面应用校验。
+     * 只有**唯一**命中才记入，宁可不替换也不猜（热点图标被微信覆盖就是猜出来的）。
+     */
+    private fun rememberLinks(tokens: Set<String>) {
+        if (tokens.isEmpty()) return
+        val context = hostContext() ?: containerRef?.get()?.context?.applicationContext ?: return
+        val resolved = LinkedHashSet<String>()
+        for (token in tokens) {
+            val candidate = if (token.contains("://")) {
+                resolveLinkPackage(context, token)
+            } else {
+                token.takeIf { PACKAGE_PLAIN.matches(it) }
+            } ?: continue
+            if (isThemeablePackage(context, candidate)) resolved += candidate
+            if (resolved.size > 1) break
+        }
+        if (resolved.size != 1) return
+        val now = SystemClock.uptimeMillis()
+        synchronized(linkPackages) {
+            linkPackages[resolved.first()] = now
+            val iterator = linkPackages.entries.iterator()
+            while (iterator.hasNext()) {
+                if (now - iterator.next().value > LINK_TTL_MILLIS || linkPackages.size > 8) {
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
+    /** 用 ACTION_VIEW 让包管理器找出能打开这个链接的桌面应用；浏览器/多应用命中都放弃。 */
+    private fun resolveLinkPackage(context: Context, url: String): String? = try {
+        val uri = Uri.parse(url)
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        val handlesGeneric = genericBrowserPackages(context)
+        val candidates = context.packageManager.queryIntentActivities(intent, 0)
+            .mapNotNull { it.activityInfo?.packageName }
+            .filter { it !in handlesGeneric && isThemeablePackage(context, it) }
+            .distinct()
+        candidates.singleOrNull()
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 能打开任意 http 链接的多为浏览器，排除它们，避免把链接卡片换成浏览器图标。 */
+    private fun genericBrowserPackages(context: Context): Set<String> {
+        browserPackages?.let { return it }
+        val set = try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
+            context.packageManager.queryIntentActivities(intent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+        browserPackages = set
+        return set
+    }
+
+    private fun recentLinkPackage(context: Context): String? {
+        val now = SystemClock.uptimeMillis()
+        val fresh = synchronized(linkPackages) {
+            linkPackages.entries.filter { now - it.value <= LINK_TTL_MILLIS }.map { it.key }
+        }
+        val valid = fresh.filter { isThemeablePackage(context, it) }.distinct()
+        return if (valid.size == 1) valid.first() else null
+    }
+
+    /** 限流只读诊断：跳转卡片的 Bundle / 卡片模型到底带了什么 URL 与包名。 */
+    private fun probeBundle(bundle: Bundle) {
+        if (dataProbeCount >= MAX_DATA_PROBES) return
+        val keys = bundle.keySet().sorted().take(MAX_DATA_KEYS)
+        for (key in keys) {
+            val value = runCatching { bundle.get(key) }.getOrNull() ?: continue
+            val text = value.toString()
+            if (!text.contains("://") && !text.contains(".")) continue
+            val signature = "bundle|$key|${value.javaClass.simpleName}|${text.take(48)}"
+            synchronized(seenDataKeys) {
+                if (!seenDataKeys.add(signature)) return
+                if (seenDataKeys.size > MAX_DATA_KEYS * 4) {
+                    seenDataKeys.clear()
+                    dataProbeCount = 0
+                }
+            }
+            dataProbeCount++
+            diagnostics.report(
+                level = DiagnosticLevel.Info,
+                event = DiagnosticEvent.FluidCloudProbe,
+                message = "流体云跳转卡片数据：$key",
+                attributes = mapOf(
+                    "source" to "bundle",
+                    "key" to key,
+                    "type" to value.javaClass.simpleName,
+                    "value" to text.take(MAX_DATA_VALUE_LENGTH),
+                ),
+                occurrence = OccurrencePolicy.RateLimited("fluid_cloud:data:$signature", 15_000L),
+            )
+            if (dataProbeCount >= MAX_DATA_PROBES) return
+        }
+    }
+
+    private fun probeCard(card: Any) {
+        if (dataProbeCount >= MAX_DATA_PROBES) return
+        val text = runCatching { card.toString() }.getOrNull() ?: return
+        val signature = "card|${card.javaClass.simpleName}|${text.take(48)}"
+        synchronized(seenDataKeys) {
+            if (!seenDataKeys.add(signature)) return
+            if (seenDataKeys.size > MAX_DATA_KEYS * 4) {
+                seenDataKeys.clear()
+                dataProbeCount = 0
+            }
+        }
+        dataProbeCount++
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.FluidCloudProbe,
+            message = "流体云卡片模型：${card.javaClass.simpleName}",
+            attributes = mapOf(
+                "source" to "card",
+                "value" to text.take(MAX_DATA_VALUE_LENGTH),
+            ),
+            occurrence = OccurrencePolicy.RateLimited("fluid_cloud:data:$signature", 15_000L),
+        )
+    }
+
     private companion object {
         /** 插件类名前缀：只有插件自己的 View 才值得处理。 */
         const val PLUGIN_PREFIX = "com.oplus.systemui.plugins.seedling"
@@ -747,6 +953,12 @@ internal class FluidCloudHooks(
         /** 任意字符串里出现的包名样式 token（是否桌面应用稍后由包管理器验证）。 */
         val PACKAGE_TOKEN = Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+""")
 
+        /** 跳转卡片携带的 deep link / http URL，交给包管理器反查目标应用。 */
+        val URL_TOKEN = Regex(
+            """(?:https?|bilibili|weixin|alipay|taobao|jd|github|mtt|qq)://[^\s"'<>|,;)\]}]{4,200}""",
+            setOf(RegexOption.IGNORE_CASE),
+        )
+
         val PLATFORM_PREFIXES = listOf(
             "android.", "androidx.", "java.", "kotlin.", "kotlinx.", "com.airbnb.lottie.", "dalvik.",
         )
@@ -776,5 +988,11 @@ internal class FluidCloudHooks(
         const val MAX_MODEL_SUPER = 3
         const val MAX_VISITED_OBJECTS = 400
         const val MAX_MODEL_TEXT_LENGTH = 1024
+
+        /** deep link 反查结果的有效期：卡片从下发到渲染就几秒。 */
+        const val LINK_TTL_MILLIS = 8_000L
+        const val MAX_DATA_PROBES = 24
+        const val MAX_DATA_KEYS = 12
+        const val MAX_DATA_VALUE_LENGTH = 200
     }
 }
