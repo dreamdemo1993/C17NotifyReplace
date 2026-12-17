@@ -164,9 +164,8 @@ internal class FluidCloudProbeHooks(
             val tree = briefTree(root)
             val images = describeImageViews(root)
             val icons = iconViews(root)
-            val packages = icons.joinToString("; ") { icon ->
-                val id = idName(icon)
-                val candidates = candidatePackages(icon)
+            val candidatesById = icons.map { icon -> idName(icon) to candidatePackages(icon) }
+            val packages = candidatesById.joinToString("; ") { (id, candidates) ->
                 "$id=${candidates.joinToString(",").ifEmpty { "无" }}"
             }
             val signature = "$tree|$images|$packages"
@@ -186,7 +185,7 @@ internal class FluidCloudProbeHooks(
             )
             // 包名一个都解析不出来时，把图标祖先链的字段打出来：模型挂在哪一层、字段叫什么，
             // 只能靠这个定位。每棵树只打一次。
-            if (icons.isNotEmpty() && packages.all { it.endsWith("=无") }) {
+            if (icons.isNotEmpty() && candidatesById.all { (_, candidates) -> candidates.isEmpty() }) {
                 dumpAncestorsOnce(icons.first(), root)
             }
         } catch (exception: Throwable) {
