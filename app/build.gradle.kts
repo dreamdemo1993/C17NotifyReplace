@@ -17,6 +17,8 @@ val formalRelease = when (
 android {
     namespace = gropify.project.app.packageName
     compileSdk = gropify.project.android.compileSdk
+    // Miuix 0.9.5-rc06 / Compose 1.13 require compiling against API 37.2 (Android minor release).
+    compileSdkMinor = "2"
 
     signingConfigs {
         create("snapshot") {
