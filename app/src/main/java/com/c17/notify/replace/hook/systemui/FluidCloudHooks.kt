@@ -124,6 +124,9 @@ internal class FluidCloudHooks(
     /** 只读诊断：applyIcons 跳过的原因（每个原因只记一次）。 */
     private val seenApplySkips = Collections.synchronizedSet(HashSet<String>())
 
+    /** 只读诊断：已经 dump 过图标候选的根类名（每类只记一次）。 */
+    private val probedIconRoots = Collections.synchronizedSet(HashSet<String>())
+
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -267,6 +270,11 @@ internal class FluidCloudHooks(
             if (scopes.isEmpty()) {
                 val children = (root as? ViewGroup)?.childCount ?: -1
                 reportApplySkip(root, "no_scopes:${root.javaClass.simpleName}:$children")
+                // 21:02 日志：CardContainer 0 个子 View、CapsuleContainer 3 个子 View 却仍然
+                // ICON_IDS 全空。说明图标控件不是 ImageView（或 id 不叫 img_primary）。先每类只读
+                // 记一次该根下的图标候选，下个版本按真实 id 收窄。
+                probeIconCandidates(root)
+                return
             }
             for ((scope, icons) in scopes) {
                 applyScope(scope, icons, context, snapshot)
@@ -426,6 +434,48 @@ internal class FluidCloudHooks(
                 "reason" to reason,
             ),
             occurrence = OccurrencePolicy.Once("fluid_cloud:apply_skip:$key"),
+        )
+    }
+
+    /**
+     * 只读诊断：根下没有任何 `ICON_IDS` 图标时，把 ImageView（带 drawable）的类名/id 记下来。
+     * 每个类名只记一次、总量封顶，避免退回 14:41 那种每个 addView 都遍历视图树的重探针。
+     */
+    private fun probeIconCandidates(root: View) {
+        val rootKey = root.javaClass.name
+        synchronized(probedIconRoots) {
+            if (rootKey in probedIconRoots || probedIconRoots.size >= MAX_ICON_PROBE_ROOTS) return
+            probedIconRoots += rootKey
+        }
+        val named = ArrayList<String>(8)
+        var imageViews = 0
+        var total = 0
+        fun walk(view: View, depth: Int) {
+            if (depth > MAX_ICON_PROBE_DEPTH || total >= MAX_ICON_PROBE_VIEWS) return
+            total++
+            if (view is ImageView) {
+                imageViews++
+                if (named.size < MAX_ICON_PROBE_NAMES) {
+                    val suffix = if (view.drawable != null) "" else "(nodrawable)"
+                    named += "${view.javaClass.simpleName}#${resourceName(view)}$suffix"
+                }
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) walk(view.getChildAt(index), depth + 1)
+            }
+        }
+        walk(root, 0)
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.FluidCloudProbe,
+            message = "流体云根下图标候选",
+            attributes = mapOf(
+                "root" to root.javaClass.simpleName,
+                "imageViews" to imageViews,
+                "total" to total,
+                "names" to named.joinToString(","),
+            ),
+            occurrence = OccurrencePolicy.Once("fluid_cloud:icon_probe:$rootKey"),
         )
     }
 
@@ -1150,5 +1200,9 @@ internal class FluidCloudHooks(
         const val MAX_CARD_CALLBACK_SIGNATURES = 12
         const val MAX_LINK_SCOPES = 12
         const val MAX_APPLY_SKIPS = 24
+        const val MAX_ICON_PROBE_ROOTS = 8
+        const val MAX_ICON_PROBE_DEPTH = 12
+        const val MAX_ICON_PROBE_VIEWS = 60
+        const val MAX_ICON_PROBE_NAMES = 16
     }
 }
