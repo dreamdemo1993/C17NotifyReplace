@@ -112,6 +112,12 @@ internal class FluidCloudHooks(
     private val seenDataKeys = Collections.synchronizedSet(HashSet<String>())
     private var dataProbeCount = 0
 
+    /** 只读诊断：见过哪些插件 view 类名（每个类只记一次、总量有上限）。 */
+    private val seenPluginClasses = Collections.synchronizedSet(HashSet<String>())
+
+    /** 只读诊断：见过哪些卡片回调签名（每个签名只记一次）。 */
+    private val seenCardCallbackSignatures = Collections.synchronizedSet(HashSet<String>())
+
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -131,8 +137,21 @@ internal class FluidCloudHooks(
                 if (child != null && child.javaClass.name.startsWith(PLUGIN_PREFIX)) {
                     if (child.javaClass.simpleName in ROOT_VIEW_NAMES) {
                         scheduleApply(child, 150L)
+                    } else {
+                        probePluginClass(child)
                     }
                 }
+                result
+            }
+        }
+
+        // 插件加入宿主的生命周期回调：已解析但之前没挂。跳转卡片可能只走这条回调、不触发
+        // 容器 attach / addView（18:00:39–45 的 SeedlingCard 一条 fluid_cloud 日志都没有），
+        // 这里只补一次调度，不做任何替换。
+        members.pluginAdded?.let { method ->
+            hooks.install(method, "systemui.fluid_cloud.plugin_added") { chain ->
+                val result = chain.proceed()
+                containerRef?.get()?.let { scheduleApply(it, 150L) }
                 result
             }
         }
@@ -154,6 +173,7 @@ internal class FluidCloudHooks(
         for (method in members.cardCallbacks) {
             hooks.install(method, "systemui.fluid_cloud.card_${method.name}") { chain ->
                 val result = chain.proceed()
+                probeCardCallback(method, chain.args.joinToString(",") { it?.javaClass?.simpleName ?: "null" })
                 // SeedlingCard 模型（第二个参数）比 Bundle 更接近跳转数据：只读挖链接。
                 chain.args.getOrNull(1)?.let { card ->
                     harvestLinksFromObject(card)
@@ -858,6 +878,58 @@ internal class FluidCloudHooks(
         return if (valid.size == 1) valid.first() else null
     }
 
+    /**
+     * 只读诊断：记录插件里还没被认成卡片/胶囊根的 View 类名。
+     *
+     * 18:00:39–45 的「打开 App」卡片一条 fluid_cloud 日志都没打，说明它的根既不在
+     * [ROOT_VIEW_NAMES] 里、也没触发卡片回调。每个类名只记一次，总量封顶，不会退回
+     * 14:41 那种每次 addView 都遍历视图树的重探针。
+     */
+    private fun probePluginClass(view: View) {
+        val name = view.javaClass.name
+        synchronized(seenPluginClasses) {
+            if (name in seenPluginClasses || seenPluginClasses.size >= MAX_PLUGIN_CLASSES) return
+            seenPluginClasses += name
+        }
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.FluidCloudProbe,
+            message = "流体云插件 view 类名（未识别为卡片根）",
+            attributes = mapOf(
+                "class" to name,
+                "parent" to (view.parent?.javaClass?.name ?: ""),
+                "id" to resourceName(view),
+            ),
+            occurrence = OccurrencePolicy.Once("fluid_cloud:plugin_class:$name"),
+        )
+    }
+
+    /**
+     * 只读诊断：卡片回调到底有没有被调到、第二个参数是什么类型。
+     *
+     * 18:00 之前 probeCard 从未打出来过，先确认回调签名/参数结构，再决定从哪挖 deep link。
+     */
+    private fun probeCardCallback(method: Method, argTypes: String) {
+        val signature = "${method.name}($argTypes)"
+        synchronized(seenCardCallbackSignatures) {
+            if (signature in seenCardCallbackSignatures ||
+                seenCardCallbackSignatures.size >= MAX_CARD_CALLBACK_SIGNATURES
+            ) return
+            seenCardCallbackSignatures += signature
+        }
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.FluidCloudProbe,
+            message = "流体云卡片回调：$signature",
+            attributes = mapOf(
+                "method" to method.name,
+                "declaring" to method.declaringClass.name,
+                "args" to argTypes.take(MAX_DATA_VALUE_LENGTH),
+            ),
+            occurrence = OccurrencePolicy.Once("fluid_cloud:card_callback:$signature"),
+        )
+    }
+
     /** 限流只读诊断：跳转卡片的 Bundle / 卡片模型到底带了什么 URL 与包名。 */
     private fun probeBundle(bundle: Bundle) {
         if (dataProbeCount >= MAX_DATA_PROBES) return
@@ -994,5 +1066,7 @@ internal class FluidCloudHooks(
         const val MAX_DATA_PROBES = 24
         const val MAX_DATA_KEYS = 12
         const val MAX_DATA_VALUE_LENGTH = 200
+        const val MAX_PLUGIN_CLASSES = 24
+        const val MAX_CARD_CALLBACK_SIGNATURES = 12
     }
 }
