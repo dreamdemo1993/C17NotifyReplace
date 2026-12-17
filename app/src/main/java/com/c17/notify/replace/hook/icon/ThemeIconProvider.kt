@@ -98,11 +98,12 @@ internal class ThemeIconProvider(
         user: UserHandle?,
         userId: Int,
     ): Bitmap? = try {
-        // 系统框架包不是桌面应用，主题引擎给不出它们的桌面图标，只会回一张默认占位图。
-        // LSP 的「Xposed 模块已更新」通知以 package="android" 发出、tag 才是模块包名，
-        // 18:00:16 的日志里这条通知被按 android 解析主题图标，结果就是通知栏的粉色块。
-        // 这类通知一律保留宿主原生图标：它们没有 launcher 入口，本来就不该参与主题化。
-        if (packageName == "android" || packageName == "com.android.systemui") return null
+        // 这里**不再**按包名一刀切拒绝系统包。
+        // 2026-12-17 18:18 (911432f) 曾加过 `android` / `com.android.systemui` 直接 return null
+        // 来修 LSP 的粉色块，但它位于所有主题解析的统一入口：任何以系统包发出的通知
+        // （android 系统通知、SystemUI 自身通知）都会整条退回原生图标，用户看到的就是
+        // 「下拉栏全是原生图标、主题功能失效」。LSP 那条通知改由 resolve() 里按 channel
+        // 精确特判（映射到 LSPOSED_MANAGER_PACKAGE）处理，系统包交给主题引擎自己判空。
         val configuration = iconConfiguration.read(context)
         val key = CacheKey(
             packageName = packageName,

@@ -35,6 +35,26 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
+      - name: Bump build version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_name=$(sed -nE 's/^project\.app\.versionName="?([^"[:space:]]+)"?$/\1/p' gradle.properties)
+          current_code=$(sed -nE 's/^project\.app\.versionCode=([0-9]+)$/\1/p' gradle.properties)
+          test -n "$current_name"
+          test -n "$current_code"
+          # 每次 CI 都要带一个递增的小版本号，不能停在固定的 re.18：
+          #   versionName = re.<run 序号>（run 序号单调递增，天然唯一）
+          #   versionCode  = 基础 versionCode + run 序号（保持单调递增，可覆盖升级）
+          # 只改工作区里的 gradle.properties，不回写仓库；正式发版仍以仓库里的固定值为准。
+          bump="${current_name%%.*}.${GITHUB_RUN_NUMBER}"
+          code=$(( current_code + GITHUB_RUN_NUMBER ))
+          sed -i -E "s|^project\.app\.versionName=.*|project.app.versionName=\"${bump}\"|" gradle.properties
+          sed -i -E "s|^project\.app\.versionCode=.*|project.app.versionCode=${code}|" gradle.properties
+          echo "APP_VERSION_NAME=${bump}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${code}" >> "$GITHUB_ENV"
+
       - name: Test, lint and build
         id: build
         continue-on-error: true
@@ -85,6 +105,7 @@ jobs:
           test -n "$version_name"
           test -n "$apk_source"
           apk_target="${RUNNER_TEMP}/C17NotifyReplace-${version_name}-${short_sha}.apk"
+          echo "APK_NAME=C17NotifyReplace-${version_name}-${short_sha}.apk" >> "$GITHUB_ENV"
           install -m 0644 "$apk_source" "$apk_target"
           echo "APK_PATH=$apk_target" >> "$GITHUB_ENV"
 
@@ -94,6 +115,17 @@ jobs:
           path: ${{ env.APK_PATH }}
           name: C17NotifyReplace-${{ github.sha }}
           if-no-files-found: error
+
+      - name: Publish build version summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "### 构建版本"
+            echo "- versionName: \`${APP_VERSION_NAME}\`"
+            echo "- versionCode: \`${APP_VERSION_CODE}\`"
+            echo "- APK: \`${APK_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Post Artifacts to Telegram
         shell: bash
