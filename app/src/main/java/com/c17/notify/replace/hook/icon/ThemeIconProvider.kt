@@ -77,7 +77,6 @@ internal class ThemeIconProvider(
         sbn: StatusBarNotification,
         packageName: String,
     ): Boolean = packageName == "android" &&
-        sbn.tag == "com.c17.notify.replace" &&
         sbn.notification?.channelId == "lsposed_module_updated"
 
     /**

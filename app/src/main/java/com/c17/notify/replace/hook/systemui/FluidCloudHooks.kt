@@ -121,6 +121,9 @@ internal class FluidCloudHooks(
     /** 已尝试从视图字段挖 deep link 的根（按 identity，避免每次重绘都反射整棵视图树）。 */
     private val seenLinkScopes = Collections.synchronizedSet(HashSet<Int>())
 
+    /** 只读诊断：applyIcons 跳过的原因（每个原因只记一次）。 */
+    private val seenApplySkips = Collections.synchronizedSet(HashSet<String>())
+
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -243,14 +246,28 @@ internal class FluidCloudHooks(
         // 图标的 drawable 往往在 View 加入之后才贴上（插件异步渲染），补两拍比死等一个时机稳。
         mainHandler.postDelayed({ applyIcons(root) }, delay)
         mainHandler.postDelayed({ applyIcons(root) }, delay + APPLY_FOLLOW_UP_MILLIS)
+        // 跳转卡片的 img_primary 比背景/渐变层晚贴，150/850ms 两拍仍可能赶不上；补一拍。
+        mainHandler.postDelayed({ applyIcons(root) }, delay + APPLY_LATE_MILLIS)
     }
 
     private fun applyIcons(root: View) {
         try {
             val snapshot = configuration.snapshot
-            if (!fluidCloudEnabled(snapshot)) return
+            if (!fluidCloudEnabled(snapshot)) {
+                reportApplySkip(
+                    root,
+                    "disabled:${snapshot.config.panelIconReplacementEnabled}" +
+                        "/${snapshot.config.mediaNotifyIconEnabled}" +
+                        "/${snapshot.resolver.panelThemeIconsEnabled()}",
+                )
+                return
+            }
             val context = hostContext() ?: root.context?.applicationContext ?: return
             val scopes = collectScopes(root)
+            if (scopes.isEmpty()) {
+                val children = (root as? ViewGroup)?.childCount ?: -1
+                reportApplySkip(root, "no_scopes:${root.javaClass.simpleName}:$children")
+            }
             for ((scope, icons) in scopes) {
                 applyScope(scope, icons, context, snapshot)
             }
@@ -393,6 +410,24 @@ internal class FluidCloudHooks(
         snapshot.config.panelIconReplacementEnabled &&
             snapshot.config.mediaNotifyIconEnabled &&
             snapshot.resolver.panelThemeIconsEnabled()
+
+    private fun reportApplySkip(root: View, reason: String) {
+        val key = "${root.javaClass.simpleName}|$reason"
+        synchronized(seenApplySkips) {
+            if (key in seenApplySkips || seenApplySkips.size >= MAX_APPLY_SKIPS) return
+            seenApplySkips += key
+        }
+        diagnostics.report(
+            level = DiagnosticLevel.Info,
+            event = DiagnosticEvent.FluidCloudProbe,
+            message = "流体云替换未进入：$reason",
+            attributes = mapOf(
+                "root" to root.javaClass.simpleName,
+                "reason" to reason,
+            ),
+            occurrence = OccurrencePolicy.Once("fluid_cloud:apply_skip:$key"),
+        )
+    }
 
     private fun reportSkip(
         scope: View,
@@ -1079,6 +1114,7 @@ internal class FluidCloudHooks(
         /** 插件渲染、重新绑定各有延迟：事件后补两拍。 */
         const val APPLY_COALESCE_MILLIS = 150L
         const val APPLY_FOLLOW_UP_MILLIS = 700L
+        const val APPLY_LATE_MILLIS = 1_500L
         const val MAX_TRACKED_ROOTS = 120
         const val MAX_SCOPES = 8
         const val MAX_SCOPE_DEPTH = 12
@@ -1103,5 +1139,6 @@ internal class FluidCloudHooks(
         const val MAX_PLUGIN_CLASSES = 24
         const val MAX_CARD_CALLBACK_SIGNATURES = 12
         const val MAX_LINK_SCOPES = 12
+        const val MAX_APPLY_SKIPS = 24
     }
 }
