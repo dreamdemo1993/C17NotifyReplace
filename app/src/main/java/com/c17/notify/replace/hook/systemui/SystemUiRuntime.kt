@@ -47,6 +47,7 @@ internal class SystemUiRuntime(
         )
         var refreshBridge: NotificationRefreshBridge? = null
         var mediaPanelHooks: MediaPanelHooks? = null
+        var fluidCloudHooks: FluidCloudHooks? = null
 
         // Register before reflection discovery so no committed revision can be missed during setup.
         configuration.start { snapshot ->
@@ -58,6 +59,11 @@ internal class SystemUiRuntime(
             mediaPanelHooks?.let { media ->
                 runPublishedTask(snapshot, "media_panel") {
                     media.refresh()
+                }
+            }
+            fluidCloudHooks?.let { fluid ->
+                runPublishedTask(snapshot, "fluid_cloud") {
+                    fluid.refresh()
                 }
             }
         }
@@ -152,30 +158,31 @@ internal class SystemUiRuntime(
             }
         }
 
-        // Read-only structure probe for fluid cloud (Pantanal Seedling): logs the plugin view
-        // tree, model fields and bundle keys; writes nothing. Kept separate from "panel" so a
-        // renamed Seedling container only disables the probe.
-        installFeature("fluid_cloud_probe") {
+        // Fluid cloud (Pantanal Seedling) app-icon replacement. Kept separate from "panel" so a
+        // renamed Seedling container only disables this feature.
+        installFeature("fluid_cloud") {
             SystemUiMembers.resolveFluidCloud(classLoader, diagnostics)?.let { members ->
                 diagnostics.report(
                     level = DiagnosticLevel.Info,
                     event = DiagnosticEvent.FluidCloudProbe,
-                    message = "流体云探针：观测点已解析",
+                    message = "流体云图标替换：观测点已解析",
                     attributes = mapOf(
                         "container" to members.containerAttached.declaringClass.name,
                         "bundles" to members.pluginBundles.size.toString(),
                         "cards" to members.cardCallbacks.size.toString(),
-                        "pluginAdded" to (members.pluginAdded != null).toString(),
                         "addView" to (members.addView != null).toString(),
                     ),
-                    occurrence = OccurrencePolicy.Once("fluid_cloud_probe:resolved"),
+                    occurrence = OccurrencePolicy.Once("fluid_cloud:resolved"),
                 )
-                FluidCloudProbeHooks(
+                FluidCloudHooks(
                     hooks = hooks,
                     diagnostics = diagnostics,
                     configuration = configuration,
                     members = members,
-                ).install()
+                ).also {
+                    it.install()
+                    fluidCloudHooks = it
+                }
             }
         }
 

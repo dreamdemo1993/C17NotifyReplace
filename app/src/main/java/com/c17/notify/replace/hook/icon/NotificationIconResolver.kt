@@ -121,6 +121,11 @@ internal class NotificationIconResolver(
         // (contact-photo, difference 68.36) still produced a composition miss, and a single
         // catch-all message could not tell a cold theme engine from a missing photo.
         if (!configLoaded) return composeMiss(sbn, "配置还没加载完")
+        // 17.99 dropped the composer; resolving the theme icon and decoding the photo first only to
+        // discard them is pure main-thread work on every retrigger beat.
+        if (HostAvatarComposition.method(context) == null) {
+            return composeMiss(sbn, "当前 ColorOS 版本没有可用的宿主合成器")
+        }
         if (!NotificationIconPolicy.isAvatarPriorityPackage(policyConfig, sbn.packageName)) {
             return composeMiss(sbn, "该应用没勾选显示个人头像")
         }

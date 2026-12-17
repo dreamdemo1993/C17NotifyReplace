@@ -71,8 +71,29 @@ internal class NotificationPanelHooks(
     private val oplusExtensions =
         java.util.Collections.synchronizedMap(java.util.WeakHashMap<Any, OplusExtensionBinding>())
 
-    /** Keys already covered by the retrigger ladder, so re-entrant binds do not stack new ones. */
-    private val avatarRetriggers = ConcurrentHashMap<String, Long>()
+    /**
+     * Keys already covered by the retrigger ladder → the token of the ladder that owns the key.
+     *
+     * The value is an identity token rather than a revision: every beat checks that its own ladder
+     * still owns the key before doing any work, so a ladder that was answered, cancelled or
+     * replaced stops immediately instead of firing its remaining 10/20/40 s beats against a row it
+     * no longer speaks for (2026-12-17 14:23:39–14:24:11: four overlapping ladders for one WeChat
+     * message, each beat re-running `resolveHeaderViewsPlus` on the main thread).
+     */
+    private val avatarRetriggers = ConcurrentHashMap<String, Any>()
+
+    /**
+     * `key#postTime` → uptime at which a retrigger ladder was last armed for that very post.
+     *
+     * A re-post (new `postTime`, how WeChat attaches the sender photo) may arm a fresh ladder; the
+     * same post must not arm another one while the previous ladder is still within its window.
+     * Without this, every host repaint that put the raw glyph back re-armed a ladder and the row
+     * spent the next 40 s being re-offered to the host.
+     */
+    private val avatarRetriggerArmedAt = ConcurrentHashMap<String, Long>()
+
+    /** `key#postTime` → uptime at which [requestHostAvatarPass] last asked the host for a pass. */
+    private val hostPassRequestedAt = ConcurrentHashMap<String, Long>()
     private val detachHandler = Handler(Looper.getMainLooper())
 
     /** `OplusNotificationHeaderViewWrapperExImp.resolveHeaderIconContentSizePx()`, resolved once. */
@@ -1234,9 +1255,13 @@ internal class NotificationPanelHooks(
     }
 
     private fun systemUiContext(): Context? = try {
-        Class.forName("android.app.ActivityThread")
-            .getDeclaredMethod("currentApplication")
-            .invoke(null) as? Context
+        val activityThread = Class.forName("android.app.ActivityThread")
+        val method = activityThread.getDeclaredMethod("currentApplication")
+        // `currentApplication` is a hidden-API method: without setAccessible the call throws on
+        // Android 14+, which silently disabled the install-time composer probe (no
+        // `角标诊断：头像合成器探测` line in the 2026-12-17 14:20 log).
+        method.isAccessible = true
+        method.invoke(null) as? Context
     } catch (_: Throwable) {
         null
     }
@@ -1992,32 +2017,48 @@ internal class NotificationPanelHooks(
             return
         }
         val key = sbn.key
+        val now = SystemClock.uptimeMillis()
+        val postKey = "$key#${sbn.postTime}"
+        // One ladder per post. A host repaint that puts the raw glyph back calls back into
+        // applyPanelIcon → yield → here; arming a fresh 40 s ladder each time was what kept
+        // SystemUI re-running the host's composition pass for the whole minute after a message.
+        val previousArm = avatarRetriggerArmedAt[postKey]
+        if (previousArm != null && now - previousArm < AVATAR_RETRIGGER_COOLDOWN_MILLIS) return
+        if (avatarRetriggerArmedAt.size > 256) avatarRetriggerArmedAt.clear()
         // A row that is detached mid-ladder never reaches its last beat, so its key would stay
         // claimed for the rest of the session. Bounded rather than pruned by time: the entries are
         // only alive for a minute at most, and dropping a live one at worst repeats a cheap call.
-        if (avatarRetriggers.size >= AVATAR_RETRIGGER_CAPACITY) avatarRetriggers.clear()
-        if (avatarRetriggers.putIfAbsent(key, snapshot.revision) != null) return
+        if (avatarRetriggers.size >= AVATAR_RETRIGGER_CAPACITY) {
+            avatarRetriggers.clear()
+            avatarRetriggerArmedAt.clear()
+        }
+        val token = Any()
+        if (avatarRetriggers.putIfAbsent(key, token) != null) return
+        avatarRetriggerArmedAt[postKey] = now
         HOST_AVATAR_RETRIGGER_MILLIS.forEachIndexed { index, delay ->
             val last = index == HOST_AVATAR_RETRIGGER_MILLIS.lastIndex
             rowView.postDelayed(retrigger@{
                 try {
+                    // Another ladder owns the key now (or this one was answered/cancelled): its
+                    // remaining beats must do nothing at all — not even read the slot.
+                    if (avatarRetriggers[key] !== token) return@retrigger
                     // Every early exit releases the claim: a beat that skips (shade closed, row
                     // reused, config reload) must not block the next bind from arming a fresh
                     // ladder — 2026-11-11 16:16 stayed on the raw icon because the skipped beats
                     // kept the key claimed and the 16:17 rebind armed nothing.
                     if (!configuration.isCurrent(snapshot)) {
-                        avatarRetriggers.remove(key)
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                         reportRetriggerSkip(sbn, key, index, "配置已换代")
                         return@retrigger
                     }
                     if (!icon.isAttachedToWindow) {
-                        avatarRetriggers.remove(key)
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                         reportRetriggerSkip(sbn, key, index, "行已脱离窗口")
                         return@retrigger
                     }
                     val current = runCatching { statusBarNotificationFromRow(rowView) }.getOrNull()
                     if (current == null || current.key != key) {
-                        avatarRetriggers.remove(key)
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                         reportRetriggerSkip(sbn, key, index, "行已换绑其他通知")
                         return@retrigger
                     }
@@ -2025,7 +2066,7 @@ internal class NotificationPanelHooks(
                     // re-running the method writes the raw icon first, so asking on a row that
                     // already has its picture would flash it away for a frame.
                     if (slotHoldsHostArtwork(icon, sbn)) {
-                        avatarRetriggers.remove(key)
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                         reportRetriggerSkip(sbn, key, index, "头像位已有宿主合成图")
                         return@retrigger
                     }
@@ -2035,7 +2076,7 @@ internal class NotificationPanelHooks(
                     val resolvePlus = oplusHeader?.resolveHeaderViewsPlus
                     val extension = binding?.extension
                     if (extension == null || (update == null && resolvePlus == null)) {
-                        avatarRetriggers.remove(key)
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                         diagnostics.report(
                             level = DiagnosticLevel.Warning,
                             event = DiagnosticEvent.MemberMissing,
@@ -2105,7 +2146,7 @@ internal class NotificationPanelHooks(
                                 ),
                             )?.stop()
                             headerPlaceholderGuards[icon]?.start()
-                            avatarRetriggers.remove(key)
+                            if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                             return@retrigger
                         }
                         // The host's own composer refused, and the notification carries nothing to
@@ -2119,8 +2160,16 @@ internal class NotificationPanelHooks(
                             !HostAvatarPresence.evaluate(icon.context, current).renderable &&
                             paintThemedHeaderFallback(icon, rowView, current, snapshot, previous)
                         ) {
+                            if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                             return@retrigger
                         }
+                    }
+                    // Later beats only observe the slot (a composition that lands late is still
+                    // recognised above). Asking the host again after two passes bought nothing and
+                    // cost a full header pass on the main thread every few seconds.
+                    if (index > HOST_AVATAR_RETRIGGER_LAST_ASK_BEAT) {
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
+                        return@retrigger
                     }
                     // ColorOS 17.99 moved the avatar/badge composition out of
                     // `updateIconRoundness` and into `resolveHeaderViewsPlus`, so re-running the
@@ -2152,8 +2201,9 @@ internal class NotificationPanelHooks(
                     } else if (update != null) {
                         update.invoke(extension, roundness)
                     }
-                    if (last) avatarRetriggers.remove(key)
+                    if (last) if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                 } catch (throwable: Throwable) {
+                    if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
                     reportCallbackFailure("panel:avatar_retrigger", throwable)
                 }
             }, delay)
@@ -2202,6 +2252,12 @@ internal class NotificationPanelHooks(
         snapshot: RuntimeSnapshot,
     ) {
         val resolvePlus = members.oplusHeader?.resolveHeaderViewsPlus ?: return
+        val postKey = "${sbn.key}#${sbn.postTime}"
+        val now = SystemClock.uptimeMillis()
+        val previous = hostPassRequestedAt[postKey]
+        if (previous != null && now - previous < HOST_PASS_REQUEST_GAP_MILLIS) return
+        hostPassRequestedAt[postKey] = now
+        if (hostPassRequestedAt.size > 256) hostPassRequestedAt.clear()
         rowView.post {
             try {
                 if (configuration.isCurrent(snapshot) && icon.isAttachedToWindow) {
@@ -3396,6 +3452,10 @@ internal class NotificationPanelHooks(
         sbn: StatusBarNotification,
         snapshot: RuntimeSnapshot,
     ): Drawable? = runCatching {
+        // ColorOS 17.99 no longer exposes the composer at all; resolution is cached (including a
+        // miss), so this is a field read after the first call and keeps the retrigger ladder from
+        // decoding the photo / resolving the theme icon only to throw the work away.
+        if (HostAvatarComposition.method(icon.context) == null) return@runCatching null
         val size = headerContentSizePx(wrapper, icon)
         lastHeaderContentSizePx = size
         snapshot.resolver.composeAvatarWithHost(
@@ -4101,6 +4161,26 @@ internal class NotificationPanelHooks(
          * the stock icon sooner.
          */
         val HOST_AVATAR_RETRIGGER_MILLIS = longArrayOf(2_000L, 5_000L, 10_000L, 20_000L, 40_000L)
+
+        /**
+         * Beats of [HOST_AVATAR_RETRIGGER_MILLIS] allowed to re-run the host's composition pass.
+         *
+         * Two passes (2 s, 5 s) cover the cold-start case the ladder exists for; the remaining
+         * beats only watch the slot for a composition that lands late. The earlier code re-ran
+         * `resolveHeaderViewsPlus` on every beat, and because each pass repaints the raw glyph
+         * first, the next beat saw "raw" again and asked once more — the loop that kept SystemUI
+         * busy for the whole ladder after every WeChat message (2026-12-17 14:23–14:24).
+         */
+        const val HOST_AVATAR_RETRIGGER_LAST_ASK_BEAT = 1
+
+        /**
+         * How long one post (`key#postTime`) may arm a retrigger ladder after the previous one.
+         * A re-post with the sender photo attached carries a new `postTime` and is not affected.
+         */
+        const val AVATAR_RETRIGGER_COOLDOWN_MILLIS = 30_000L
+
+        /** Minimum gap between two [requestHostAvatarPass] calls for the same post. */
+        const val HOST_PASS_REQUEST_GAP_MILLIS = 3_000L
 
         /**
          * Rows that may hold a claim on [avatarRetriggers] at once.
