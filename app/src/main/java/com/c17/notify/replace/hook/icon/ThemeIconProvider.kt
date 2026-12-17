@@ -51,9 +51,34 @@ internal class ThemeIconProvider(
     private var apiResolved = false
 
     fun resolve(context: Context, sbn: StatusBarNotification): Bitmap? {
-        val packageName = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
+        val rawPackage = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
+        // LSPosed 的「Xposed 模块已更新」通知以 package="android" 发出，tag 才是真正来源。
+        // android 没有 launcher 入口，主题引擎只会给默认占位图（粉色块）；改用 LSPosed
+        // Manager 自己的包名解析，就能拿到桌面上的 LSPosed 主题图标（带当前主题遮罩）。
+        val packageName = if (isLspModuleUpdatedNotification(sbn, rawPackage)) {
+            diagnostics.report(
+                level = DiagnosticLevel.Info,
+                event = DiagnosticEvent.PackageIconResolved,
+                message = "角标诊断：LSP 模块更新通知改用 LSPosed 桌面主题图标",
+                attributes = mapOf(
+                    "package" to LSPOSED_MANAGER_PACKAGE,
+                    "key" to sbn.key,
+                ),
+                occurrence = OccurrencePolicy.Once("lsp_themed_icon:${sbn.key}"),
+            )
+            LSPOSED_MANAGER_PACKAGE
+        } else {
+            rawPackage
+        }
         return resolveByPackage(context, packageName, sbn.user, sbn.publicUserId)
     }
+
+    private fun isLspModuleUpdatedNotification(
+        sbn: StatusBarNotification,
+        packageName: String,
+    ): Boolean = packageName == "android" &&
+        sbn.tag == "com.c17.notify.replace" &&
+        sbn.notification?.channelId == "lsposed_module_updated"
 
     /**
      * Same theme icon for the host paths that only hand over a package name: with "hide notification
@@ -704,6 +729,7 @@ internal class ThemeIconProvider(
     }
 
     private companion object {
+        const val LSPOSED_MANAGER_PACKAGE = "org.lsposed.manager"
         const val UX_ICON_PACKAGE_MANAGER_EXT = "android.app.UxIconPackageManagerExt"
         const val ICON_CONTENT_RATIO = 1f
         const val OPAQUE_ALPHA_THRESHOLD = 8

@@ -118,6 +118,9 @@ internal class FluidCloudHooks(
     /** 只读诊断：见过哪些卡片回调签名（每个签名只记一次）。 */
     private val seenCardCallbackSignatures = Collections.synchronizedSet(HashSet<String>())
 
+    /** 已尝试从视图字段挖 deep link 的根（按 identity，避免每次重绘都反射整棵视图树）。 */
+    private val seenLinkScopes = Collections.synchronizedSet(HashSet<Int>())
+
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -138,6 +141,12 @@ internal class FluidCloudHooks(
                     if (child.javaClass.simpleName in ROOT_VIEW_NAMES) {
                         scheduleApply(child, 150L)
                     } else {
+                        // 跳转卡片的 CardView 不是 addView 的直接 child，但背景/渐变层的 parent
+                        // 就是 CardView。把父容器当根调度，卡片才会进入图标替换链。
+                        val parent = child.parent as? View
+                        if (parent != null && parent.javaClass.simpleName in ROOT_VIEW_NAMES) {
+                            scheduleApply(parent, 150L)
+                        }
                         probePluginClass(child)
                     }
                 }
@@ -312,7 +321,13 @@ internal class FluidCloudHooks(
                 val cached = replacementFor(context, known, snapshot)
                 if (cached != null && icon.drawable === cached) continue
             }
-            val packageName = packageFor(icon, scope, icons, context)
+            var packageName = packageFor(icon, scope, icons, context)
+            if (packageName == null) {
+                // 跳转卡片的 deep link 不在 Bundle / 卡片回调里，而是塞在视图字段/tag 中。
+                // 每个根只挖一次，有界且去重；挖到唯一目标应用后再走同一套反查逻辑。
+                harvestLinksFromViewScope(scope)
+                packageName = packageFor(icon, scope, icons, context)
+            }
             if (packageName == null) {
                 clearMapping(icon)
                 reportSkip(scope, icon, icons, context, "无包名")
@@ -595,6 +610,7 @@ internal class FluidCloudHooks(
         depth: Int,
         out: MutableSet<String>,
         visited: MutableSet<Any>,
+        collectUrls: Boolean = false,
     ) {
         if (depth > MAX_MODEL_DEPTH || out.size >= MAX_PACKAGES) return
         if (visited.size >= MAX_VISITED_OBJECTS) return
@@ -619,7 +635,7 @@ internal class FluidCloudHooks(
                     out += value
                     continue
                 }
-                harvestValue(value, depth, out, visited)
+                harvestValue(value, depth, out, visited, collectUrls)
             }
             clazz = clazz.superclass
             level++
@@ -631,16 +647,20 @@ internal class FluidCloudHooks(
         depth: Int,
         out: MutableSet<String>,
         visited: MutableSet<Any>,
+        collectUrls: Boolean = false,
     ) {
         when (value) {
             is String -> {
                 collectPackagesFromText(value, out)
+                if (collectUrls) collectLinksFromText(value, out)
                 return
             }
 
             is Collection<*> -> {
                 if (depth >= MAX_MODEL_DEPTH) return
-                for (element in value) element?.let { harvestValue(it, depth + 1, out, visited) }
+                for (element in value) {
+                    element?.let { harvestValue(it, depth + 1, out, visited, collectUrls) }
+                }
                 return
             }
 
@@ -653,22 +673,27 @@ internal class FluidCloudHooks(
                         out += element
                         continue
                     }
-                    element?.let { harvestValue(it, depth + 1, out, visited) }
+                    element?.let { harvestValue(it, depth + 1, out, visited, collectUrls) }
                 }
                 return
             }
 
             is Array<*> -> {
                 if (depth >= MAX_MODEL_DEPTH) return
-                for (element in value) element?.let { harvestValue(it, depth + 1, out, visited) }
+                for (element in value) {
+                    element?.let { harvestValue(it, depth + 1, out, visited, collectUrls) }
+                }
                 return
             }
         }
         if (isPlatformClass(value.javaClass.name)) return
         val text = runCatching { value.toString() }.getOrNull()
-        if (text != null) collectPackagesFromText(text, out)
+        if (text != null) {
+            collectPackagesFromText(text, out)
+            if (collectUrls) collectLinksFromText(text, out)
+        }
         if (depth >= MAX_MODEL_DEPTH) return
-        harvestFromObject(value, depth + 1, out, visited)
+        harvestFromObject(value, depth + 1, out, visited, collectUrls)
     }
 
     private fun collectPackagesFromText(text: String, out: MutableSet<String>) {
@@ -794,12 +819,21 @@ internal class FluidCloudHooks(
         val found = LinkedHashSet<String>()
         val visited = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         try {
-            harvestFromObject(card, 0, found, visited)
+            harvestFromObject(card, 0, found, visited, collectUrls = true)
             collectLinksFromText(card.toString(), found)
         } catch (_: Throwable) {
             // 单个模型反射失败不影响其它卡片。
         }
         rememberLinks(found)
+    }
+
+    /** 跳转卡片没有 Bundle / 回调模型可挖，deep link 只存在于视图字段或 tag 里。 */
+    private fun harvestLinksFromViewScope(scope: View) {
+        val identity = System.identityHashCode(scope)
+        synchronized(seenLinkScopes) {
+            if (!seenLinkScopes.add(identity) || seenLinkScopes.size > MAX_LINK_SCOPES) return
+        }
+        harvestLinksFromObject(scope)
     }
 
     private fun collectLinksFromText(text: String, out: MutableSet<String>) {
@@ -1068,5 +1102,6 @@ internal class FluidCloudHooks(
         const val MAX_DATA_VALUE_LENGTH = 200
         const val MAX_PLUGIN_CLASSES = 24
         const val MAX_CARD_CALLBACK_SIGNATURES = 12
+        const val MAX_LINK_SCOPES = 12
     }
 }
