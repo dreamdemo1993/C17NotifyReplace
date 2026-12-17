@@ -3,11 +3,9 @@ package com.c17.notify.replace.hook.systemui
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.service.notification.StatusBarNotification
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -98,9 +96,6 @@ internal class FluidCloudHooks(
     @Volatile
     private var hostApplication: Context? = null
 
-    /** 插件通信里带过来的实时通知包名（onLiveNotificationPost 等），给模型缺包名的卡片兜底。 */
-    private val livePackages = LinkedHashMap<String, Long>()
-
     fun install() {
         hooks.install(members.containerAttached, "systemui.fluid_cloud.container") { chain ->
             val result = chain.proceed()
@@ -131,10 +126,7 @@ internal class FluidCloudHooks(
         for (method in members.pluginBundles) {
             hooks.install(method, "systemui.fluid_cloud.plugin_bundle") { chain ->
                 val result = chain.proceed()
-                (result as? Bundle)?.let { bundle ->
-                    noteLiveNotification(bundle)
-                    containerRef?.get()?.let { container -> scheduleApply(container, 120L) }
-                }
+                containerRef?.get()?.let { container -> scheduleApply(container, 120L) }
                 result
             }
         }
@@ -269,25 +261,26 @@ internal class FluidCloudHooks(
         context: Context,
         snapshot: RuntimeSnapshot,
     ) {
-        val allowLiveFallback = icons.size == 1
         for (icon in icons) {
             val known = iconPackages[icon]
             if (known != null) {
                 val cached = replacementFor(context, known, snapshot)
                 if (cached != null && icon.drawable === cached) continue
             }
-            val packageName = packageFor(icon, scope, icons, context, allowLiveFallback)
+            val packageName = packageFor(icon, scope, icons, context)
             if (packageName == null) {
-                reportSkip(scope, icon, "无包名")
+                clearMapping(icon)
+                reportSkip(scope, icon, icons, context, "无包名")
                 continue
             }
             if (!isThemeablePackage(context, packageName)) {
-                reportSkip(scope, icon, "非桌面应用:$packageName")
+                clearMapping(icon)
+                reportSkip(scope, icon, icons, context, "非桌面应用:$packageName")
                 continue
             }
             val drawable = replacementFor(context, packageName, snapshot)
             if (drawable == null) {
-                reportSkip(scope, icon, "无主题图标:$packageName")
+                reportSkip(scope, icon, icons, context, "无主题图标:$packageName")
                 continue
             }
             var applied = false
@@ -328,15 +321,31 @@ internal class FluidCloudHooks(
         setIconDrawable(view, drawable)
     }
 
+    /** 图标不再归属任何应用（卡片复用/收起）时清掉旧映射，避免把上一个应用的图标补偿回来。 */
+    private fun clearMapping(icon: ImageView) {
+        for (target in iconTargets(icon)) {
+            iconPackages.remove(target)
+            trackedIcons.remove(target)
+        }
+    }
+
     private fun fluidCloudEnabled(snapshot: RuntimeSnapshot): Boolean =
         snapshot.config.panelIconReplacementEnabled &&
             snapshot.config.mediaNotifyIconEnabled &&
             snapshot.resolver.panelThemeIconsEnabled()
 
-    private fun reportSkip(scope: View, icon: ImageView, reason: String) {
+    private fun reportSkip(
+        scope: View,
+        icon: ImageView,
+        icons: List<ImageView>,
+        context: Context,
+        reason: String,
+    ) {
         val signature = "${scope.javaClass.simpleName}|${icon.javaClass.simpleName}|" +
-            "${resourceName(icon)}|$reason"
+            "${resourceName(icon)}|$reason|${icons.size}"
         if (lastSkip.put(icon, signature) == signature) return
+        val candidates = candidatePackages(icon)
+        val valid = candidates.filter { isThemeablePackage(context, it) }
         diagnostics.report(
             level = DiagnosticLevel.Info,
             event = DiagnosticEvent.FluidCloudProbe,
@@ -345,7 +354,9 @@ internal class FluidCloudHooks(
                 "root" to scope.javaClass.simpleName,
                 "icon" to "${icon.javaClass.simpleName}#${resourceName(icon)}",
                 "reason" to reason,
-                "candidates" to candidatePackages(icon).joinToString(","),
+                "icons" to icons.size,
+                "candidates" to candidates.joinToString(","),
+                "valid" to valid.joinToString(","),
             ),
             occurrence = OccurrencePolicy.RateLimited("fluid_cloud:skip:$signature", 15_000L),
         )
@@ -446,36 +457,51 @@ internal class FluidCloudHooks(
 
     /**
      * 从图标往上找最近的、挂得住模型的那一层。多个图标共用一个范围时按位置取对应包名；
-     * 只有两个图标却只解析出一个包名时不硬套（宁可留原图，不贴错应用）。
+     * 范围里只解析出一个应用包名时整张卡就是这一个应用，所有图标都用它。
+     *
+     * 只认模型/祖先链上的包名，不再拿"最近一条通知的包名"兜底——热点胶囊本身没有桌面包名，
+     * 兜底会把刚到的微信消息图标贴到热点图标上。范围根之上再允许走 [MAX_ABOVE_SCOPE] 层
+     * （CapsuleContainer / CardView 的包装层常挂模型），遇到多卡片容器立即停。
      */
     private fun packageFor(
         icon: View,
         scope: View,
         icons: List<ImageView>,
         context: Context,
-        allowLiveFallback: Boolean,
     ): String? {
         var current: View? = icon
         var depth = 0
+        var reachedScope = false
+        var aboveScope = 0
         while (current != null && depth < MAX_ANCESTORS) {
+            if (reachedScope) {
+                if (aboveScope > MAX_ABOVE_SCOPE) break
+                if (isMultiCardContainer(current)) break
+            }
             val raw = packagesOf(current)
             if (raw.isNotEmpty()) {
                 val valid = raw.filter { isThemeablePackage(context, it) }.distinct()
                 if (valid.isNotEmpty()) {
                     if (icons.size == 1) return valid.first()
-                    // 多个图标共用一个范围：包名数量不够时分不清谁是谁，宁可都不动。
-                    if (valid.size < icons.size) return null
-                    val index = icons.indexOfFirst { it === icon }.coerceAtLeast(0)
-                    return valid.getOrNull(index)
+                    // 多个图标共用一个范围：包名数量够就按位置取；只有一个包名说明整张卡
+                    // 就是这一个应用，图标都归它（此前这里直接放弃，B 站胶囊因此没替换）。
+                    if (valid.size >= icons.size) {
+                        val index = icons.indexOfFirst { it === icon }.coerceAtLeast(0)
+                        return valid.getOrNull(index)
+                    }
+                    if (valid.size == 1) return valid.first()
                 }
             }
-            if (current === scope) break
+            if (current === scope) reachedScope = true
             current = current.parent as? View
             depth++
+            if (reachedScope) aboveScope++
         }
-        if (allowLiveFallback) recentSingleLivePackage(context)?.let { return it }
-        return iconPackages[icon]
+        return null
     }
+
+    private fun isMultiCardContainer(view: View): Boolean =
+        view.javaClass.simpleName in MULTI_CARD_CONTAINERS
 
     /** 诊断：把整条祖先链上读到的原始候选包名都列出来（含被过滤掉的系统包）。 */
     private fun candidatePackages(icon: View): List<String> {
@@ -483,6 +509,7 @@ internal class FluidCloudHooks(
         var current: View? = icon
         var depth = 0
         while (current != null && depth < DIAGNOSTIC_ANCESTORS && out.size < CANDIDATE_LIMIT) {
+            if (depth > 0 && isMultiCardContainer(current)) break
             for (pkg in packagesOf(current)) {
                 if (out.size >= CANDIDATE_LIMIT) break
                 out += pkg
@@ -661,47 +688,6 @@ internal class FluidCloudHooks(
         return set
     }
 
-    /** 插件通信里拿到的实时通知包名：给模型里读不出包名的卡片/胶囊兜底。 */
-    private fun noteLiveNotification(bundle: Bundle) {
-        try {
-            val now = SystemClock.uptimeMillis()
-            val single = runCatching { bundle.get("statusBarNotification") }.getOrNull()
-            if (single is StatusBarNotification) recordLive(single.packageName, now)
-            val list = runCatching {
-                bundle.get("statusBarNotifications") ?: bundle.get("statusBarNotificationList")
-            }.getOrNull()
-            if (list is Iterable<*>) {
-                for (item in list) if (item is StatusBarNotification) recordLive(item.packageName, now)
-            }
-        } catch (_: Exception) {
-            // 数据格式变化不影响主流程。
-        }
-    }
-
-    private fun recordLive(packageName: String, now: Long) {
-        synchronized(livePackages) {
-            livePackages[packageName] = now
-            val iterator = livePackages.entries.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                if (now - entry.value > LIVE_PACKAGE_TTL_MILLIS || livePackages.size > 8) {
-                    iterator.remove()
-                }
-            }
-        }
-    }
-
-    private fun recentSingleLivePackage(context: Context): String? {
-        val now = SystemClock.uptimeMillis()
-        val snapshot = synchronized(livePackages) {
-            livePackages.entries
-                .filter { now - it.value <= LIVE_PACKAGE_TTL_MILLIS }
-                .map { it.key }
-        }
-        val valid = snapshot.filter { isThemeablePackage(context, it) }.distinct()
-        return if (valid.size == 1) valid.first() else null
-    }
-
     /** SystemUI 的 Application：主题图标引擎只在这个上下文里认得出桌面图标。 */
     private fun hostContext(): Context? {
         hostApplication?.let { return it }
@@ -729,6 +715,9 @@ internal class FluidCloudHooks(
 
         /** 只对卡片/胶囊根做替换与诊断，插件内层 View 不刷日志。 */
         val ROOT_VIEW_NAMES = setOf("CardView", "CapsuleView", "SeedlingCardView")
+
+        /** 多卡片容器：范围根之上走到这里就停，避免读到别的卡片的模型。 */
+        val MULTI_CARD_CONTAINERS = setOf("CapsulePluginContainer", "CardContainer", "InstantContainer")
 
         /** 流体云里代表"应用图标"的资源 id。 */
         val ICON_IDS = setOf(
@@ -773,12 +762,13 @@ internal class FluidCloudHooks(
         const val APPLY_COALESCE_MILLIS = 150L
         const val APPLY_FOLLOW_UP_MILLIS = 700L
         const val MAX_TRACKED_ROOTS = 120
-        const val MAX_SCOPES = 4
-        const val MAX_SCOPE_DEPTH = 6
-        const val MAX_ICON_DEPTH = 12
+        const val MAX_SCOPES = 8
+        const val MAX_SCOPE_DEPTH = 12
+        const val MAX_ICON_DEPTH = 24
         const val MAX_ICONS = 2
-        const val MAX_ANCESTORS = 8
-        const val DIAGNOSTIC_ANCESTORS = 6
+        const val MAX_ANCESTORS = 24
+        const val MAX_ABOVE_SCOPE = 3
+        const val DIAGNOSTIC_ANCESTORS = 16
         const val MAX_PACKAGES = 12
         const val CANDIDATE_LIMIT = 6
         const val MAX_CANDIDATE_LENGTH = 48
@@ -786,8 +776,5 @@ internal class FluidCloudHooks(
         const val MAX_MODEL_SUPER = 3
         const val MAX_VISITED_OBJECTS = 400
         const val MAX_MODEL_TEXT_LENGTH = 1024
-
-        /** 实时通知包名兜底的有效时间：卡片的实时通知刚发出来/刚更新。 */
-        const val LIVE_PACKAGE_TTL_MILLIS = 45_000L
     }
 }
