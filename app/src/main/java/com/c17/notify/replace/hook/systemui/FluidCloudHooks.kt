@@ -1061,7 +1061,17 @@ internal class FluidCloudHooks(
         const val PLUGIN_PREFIX = "com.oplus.systemui.plugins.seedling"
 
         /** 只对卡片/胶囊根做替换与诊断，插件内层 View 不刷日志。 */
-        val ROOT_VIEW_NAMES = setOf("CardView", "CapsuleView", "SeedlingCardView")
+        val ROOT_VIEW_NAMES = setOf(
+            "CardView",
+            "CapsuleView",
+            "SeedlingCardView",
+            // 17.99 插件实际挂进宿主容器的是这几层；旧白名单只认 Card/CapsuleView，
+            // 新结构下 collectScopes 走到容器就停，永远找不到图标（20:18 no_scopes 实证）。
+            "CardContainer",
+            "InstantContainer",
+            "CapsuleContainer",
+            "CapsuleContainerRoot",
+        )
 
         /** 多卡片容器：范围根之上走到这里就停，避免读到别的卡片的模型。 */
         val MULTI_CARD_CONTAINERS = setOf("CapsulePluginContainer", "CardContainer", "InstantContainer")

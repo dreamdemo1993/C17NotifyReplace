@@ -251,7 +251,14 @@ internal class ThemeIconProvider(
         userId: Int,
     ): Bitmap? {
         val packageManager = context.packageManager
-        val packageInfo = packageManager.resolvePackageInfo(context, packageName, user, userId)
+        // LSPosed Manager 没有独立安装包：它的 MainActivity 被注入到 com.android.shell 进程，
+        // 直接按 org.lsposed.manager 查 PackageManager 必然为空（20:18 日志的 stage=package_info）。
+        // 用真实的 ComponentName 取 ActivityInfo，图标资源才指向 LSPosed 自己的 launcher icon。
+        val packageInfo = if (packageName == LSPOSED_MANAGER_PACKAGE) {
+            packageManager.resolveLspManagerInfo(context, user, userId)
+        } else {
+            packageManager.resolvePackageInfo(context, packageName, user, userId)
+        }
         if (packageInfo == null) {
             diagnostics.report(
                 level = DiagnosticLevel.Debug,
@@ -413,6 +420,23 @@ internal class ThemeIconProvider(
             cause = exception,
         )
         null
+    }
+
+    /** LSPosed 的 Manager Activity 注入在 shell 进程里，按 ComponentName 才能拿到它的图标资源。 */
+    @Suppress("DEPRECATION")
+    private fun PackageManager.resolveLspManagerInfo(
+        context: Context,
+        user: UserHandle?,
+        userId: Int,
+    ): ResolvedPackageInfo? {
+        val component = ComponentName(LSPOSED_SHELL_PACKAGE, LSPOSED_MANAGER_ACTIVITY)
+        val activityInfo = getActivityInfoAsUserOrNull(component, userId)
+            ?: getActivityInfoOrNull(component)
+            ?: return null
+        val applicationInfo = getApplicationInfoAsUserOrNull(LSPOSED_SHELL_PACKAGE, userId)
+            ?: getApplicationInfoOrNull(LSPOSED_SHELL_PACKAGE)
+            ?: return null
+        return ResolvedPackageInfo(itemInfo = activityInfo, applicationInfo = applicationInfo)
     }
 
     @Suppress("DEPRECATION")
@@ -729,6 +753,8 @@ internal class ThemeIconProvider(
 
     private companion object {
         const val LSPOSED_MANAGER_PACKAGE = "org.lsposed.manager"
+        const val LSPOSED_SHELL_PACKAGE = "com.android.shell"
+        const val LSPOSED_MANAGER_ACTIVITY = "org.lsposed.manager.ui.activity.MainActivity"
         const val UX_ICON_PACKAGE_MANAGER_EXT = "android.app.UxIconPackageManagerExt"
         const val ICON_CONTENT_RATIO = 1f
         const val OPAQUE_ALPHA_THRESHOLD = 8
