@@ -1,5 +1,6 @@
 package com.c17.notify.replace.ui.component.effect
 
+import android.annotation.SuppressLint
 import androidx.compose.ui.graphics.Brush
 import top.yukonga.miuix.kmp.material.RuntimeShader
 import top.yukonga.miuix.kmp.material.asBrush
@@ -8,12 +9,16 @@ import kotlin.math.sin
 
 internal class BgEffectPainter {
 
+    // 调用方 BgEffectBackground 已用 isRuntimeShaderSupported() 守卫（API 33+），
+    // 这里 RuntimeShader 是 miuix 0.9.5 的 @RequiresApi 包装，静态 lint 无法穿透该守卫。
+    @SuppressLint("NewApi")
     val runtimeShader by lazy {
         RuntimeShader(OS3_BG_FRAG).also {
             initStaticUniforms(it)
         }
     }
 
+    @SuppressLint("NewApi")
     val brush: Brush get() = runtimeShader.asBrush()
 
     private val resolution = FloatArray(2)
