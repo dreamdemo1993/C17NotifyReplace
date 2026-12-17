@@ -1,0 +1,523 @@
+﻿2026-12-17T15:47:23.8591385Z Current runner version: '2.338.2'
+2026-12-17T15:47:23.8627729Z ##[group]Runner Image Provisioner
+2026-12-17T15:47:23.8629250Z Hosted Compute Agent
+2026-12-17T15:47:23.8630218Z Version: 20261111.635
+2026-12-17T15:47:23.8631674Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-17T15:47:23.8633003Z Build Date: 2026-11-11T01:49:01Z
+2026-12-17T15:47:23.8634227Z Worker ID: {a15c288f-38ec-40cd-98a0-1ca1b1f40985}
+2026-12-17T15:47:23.8635451Z Region: eastus
+2026-12-17T15:47:23.8636348Z Cloud: Azure
+2026-12-17T15:47:23.8637375Z ##[endgroup]
+2026-12-17T15:47:23.8639793Z ##[group]Operating System
+2026-12-17T15:47:23.8641181Z Ubuntu
+2026-12-17T15:47:23.8642163Z 26.04.1
+2026-12-17T15:47:23.8643181Z LTS
+2026-12-17T15:47:23.8644076Z ##[endgroup]
+2026-12-17T15:47:23.8645039Z ##[group]Runner Image
+2026-12-17T15:47:23.8646148Z Image: ubuntu-26.04
+2026-12-17T15:47:23.8647103Z Version: 20261129.15.1
+2026-12-17T15:47:23.8649257Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-17T15:47:23.8652560Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-17T15:47:23.8654310Z ##[endgroup]
+2026-12-17T15:47:23.8656450Z ##[group]GITHUB_TOKEN Permissions
+2026-12-17T15:47:23.8659112Z Checks: write
+2026-12-17T15:47:23.8660176Z Contents: write
+2026-12-17T15:47:23.8661443Z Metadata: read
+2026-12-17T15:47:23.8662490Z ##[endgroup]
+2026-12-17T15:47:23.8665600Z Secret source: Actions
+2026-12-17T15:47:23.8667209Z Cache mode: write
+2026-12-17T15:47:23.8668421Z Prepare workflow directory
+2026-12-17T15:47:23.9462627Z Prepare all required actions
+2026-12-17T15:47:23.9539166Z Getting action download info
+2026-12-17T15:47:24.2511752Z Download action repository 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803' (SHA:d23441a48e516b6c34aea4fa41551a30e30af803)
+2026-12-17T15:47:24.3413236Z Download action repository 'actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961' (SHA:b6effb05e454b25005698d916606bdc6ffcbf961)
+2026-12-17T15:47:24.5240613Z Download action repository 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a' (SHA:043fb46d1a93c77aae656e7c1c64a875d1fc6a0a)
+2026-12-17T15:47:24.7294267Z Complete job name: Build CI
+2026-12-17T15:47:24.8198680Z ##[group]Run actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+2026-12-17T15:47:24.8200760Z with:
+2026-12-17T15:47:24.8201941Z   repository: dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:24.8210167Z   token: ***
+2026-12-17T15:47:24.8211321Z   ssh-strict: true
+2026-12-17T15:47:24.8212359Z   ssh-user: git
+2026-12-17T15:47:24.8213281Z   persist-credentials: true
+2026-12-17T15:47:24.8214338Z   clean: true
+2026-12-17T15:47:24.8215328Z   sparse-checkout-cone-mode: true
+2026-12-17T15:47:24.8216451Z   fetch-depth: 1
+2026-12-17T15:47:24.8217597Z   fetch-tags: false
+2026-12-17T15:47:24.8218550Z   show-progress: true
+2026-12-17T15:47:24.8219657Z   lfs: false
+2026-12-17T15:47:24.8220526Z   submodules: false
+2026-12-17T15:47:24.8221791Z   set-safe-directory: true
+2026-12-17T15:47:24.8222952Z   allow-unsafe-pr-checkout: false
+2026-12-17T15:47:24.8224468Z env:
+2026-12-17T15:47:24.8225429Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:47:24.8228816Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:47:24.8233631Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:24.8235732Z ##[endgroup]
+2026-12-17T15:47:25.0969495Z Syncing repository: dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:25.0973001Z ##[group]Getting Git version info
+2026-12-17T15:47:25.0974401Z Working directory is '/home/runner/work/C17NotifyReplace/C17NotifyReplace'
+2026-12-17T15:47:25.0976695Z [command]/usr/bin/git version
+2026-12-17T15:47:25.0977343Z git version 2.56.1
+2026-12-17T15:47:25.1002526Z ##[endgroup]
+2026-12-17T15:47:25.1009662Z Temporarily overriding HOME='/home/runner/work/_temp/81baeca2-221e-4a43-a8f0-0e92824d0739' before making global git config changes
+2026-12-17T15:47:25.1012369Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T15:47:25.1016408Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/C17NotifyReplace/C17NotifyReplace
+2026-12-17T15:47:25.1110377Z Deleting the contents of '/home/runner/work/C17NotifyReplace/C17NotifyReplace'
+2026-12-17T15:47:25.1115177Z ##[group]Determining repository object format
+2026-12-17T15:47:25.1117443Z ##[endgroup]
+2026-12-17T15:47:25.1118303Z ##[group]Initializing the repository
+2026-12-17T15:47:25.1123481Z [command]/usr/bin/git init /home/runner/work/C17NotifyReplace/C17NotifyReplace
+2026-12-17T15:47:25.1231141Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T15:47:25.1233019Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T15:47:25.1234705Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T15:47:25.1236061Z hint: call:
+2026-12-17T15:47:25.1236996Z hint:
+2026-12-17T15:47:25.1238267Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T15:47:25.1239483Z hint:
+2026-12-17T15:47:25.1240775Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T15:47:25.1242718Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T15:47:25.1243986Z hint:
+2026-12-17T15:47:25.1245003Z hint: 	git branch -m <name>
+2026-12-17T15:47:25.1245991Z hint:
+2026-12-17T15:47:25.1247163Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T15:47:25.1257032Z Initialized empty Git repository in /home/runner/work/C17NotifyReplace/C17NotifyReplace/.git/
+2026-12-17T15:47:25.1270389Z [command]/usr/bin/git remote add origin https://github.com/dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:25.1331098Z ##[endgroup]
+2026-12-17T15:47:25.1333186Z ##[group]Disabling automatic garbage collection
+2026-12-17T15:47:25.1336405Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-17T15:47:25.1379361Z ##[endgroup]
+2026-12-17T15:47:25.1382801Z ##[group]Setting up auth
+2026-12-17T15:47:25.1384697Z Removing SSH command configuration
+2026-12-17T15:47:25.1388277Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T15:47:25.1448289Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T15:47:25.1946540Z Removing HTTP extra header
+2026-12-17T15:47:25.1960672Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T15:47:25.1998460Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T15:47:25.2284694Z Removing includeIf entries pointing to credentials config files
+2026-12-17T15:47:25.2292201Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T15:47:25.2331405Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T15:47:25.2616041Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-17T15:47:25.2659777Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git.path /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:47:25.2694167Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:47:25.2731841Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:47:25.2771520Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:47:25.2801585Z ##[endgroup]
+2026-12-17T15:47:25.2803234Z ##[group]Fetching the repository
+2026-12-17T15:47:25.2812122Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52:refs/remotes/origin/master
+2026-12-17T15:47:25.5402893Z From https://github.com/dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:25.5404980Z  * [new ref]         0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52 -> origin/master
+2026-12-17T15:47:25.5412865Z [command]/usr/bin/git branch --list --remote origin/master
+2026-12-17T15:47:25.5440063Z   origin/master
+2026-12-17T15:47:25.5449455Z [command]/usr/bin/git rev-parse refs/remotes/origin/master
+2026-12-17T15:47:25.5474958Z 0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:25.5481858Z ##[endgroup]
+2026-12-17T15:47:25.5483056Z ##[group]Determining the checkout info
+2026-12-17T15:47:25.5484465Z ##[endgroup]
+2026-12-17T15:47:25.5486999Z [command]/usr/bin/git sparse-checkout disable
+2026-12-17T15:47:25.5556164Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-17T15:47:25.5587071Z ##[group]Checking out the ref
+2026-12-17T15:47:25.5670702Z [command]/usr/bin/git checkout --progress --force -B master refs/remotes/origin/master
+2026-12-17T15:47:25.5798705Z Reset branch 'master'
+2026-12-17T15:47:25.5805063Z branch 'master' set up to track 'origin/master'.
+2026-12-17T15:47:25.5813638Z ##[endgroup]
+2026-12-17T15:47:25.5865285Z [command]/usr/bin/git log -1 --format=%H
+2026-12-17T15:47:25.5893146Z 0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:25.6370695Z ##[group]Run actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+2026-12-17T15:47:25.6372664Z with:
+2026-12-17T15:47:25.6373548Z   java-version: 21
+2026-12-17T15:47:25.6374524Z   java-package: jdk
+2026-12-17T15:47:25.6375496Z   distribution: temurin
+2026-12-17T15:47:25.6376490Z   cache: gradle
+2026-12-17T15:47:25.6377422Z   check-latest: false
+2026-12-17T15:47:25.6378416Z   set-default: true
+2026-12-17T15:47:25.6379384Z   verify-signature: false
+2026-12-17T15:47:25.6380432Z   server-id: github
+2026-12-17T15:47:25.6381531Z   server-username: GITHUB_ACTOR
+2026-12-17T15:47:25.6382685Z   server-password: GITHUB_TOKEN
+2026-12-17T15:47:25.6383838Z   overwrite-settings: true
+2026-12-17T15:47:25.6384896Z   job-status: success
+2026-12-17T15:47:25.6394578Z   token: ***
+2026-12-17T15:47:25.6395536Z   show-download-progress: false
+2026-12-17T15:47:25.6396636Z env:
+2026-12-17T15:47:25.6397564Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:47:25.6401382Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:47:25.6406065Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:25.6408399Z ##[endgroup]
+2026-12-17T15:47:25.8028289Z ##[group]Installed distributions
+2026-12-17T15:47:25.8176940Z Resolved Java 21.0.13+2 from tool-cache
+2026-12-17T15:47:25.8178380Z Setting Java 21.0.13+2 as the default
+2026-12-17T15:47:25.8188284Z Creating toolchains.xml for JDK version 21 from temurin
+2026-12-17T15:47:25.8268778Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-17T15:47:25.8270409Z 
+2026-12-17T15:47:25.8271455Z Java configuration:
+2026-12-17T15:47:25.8273278Z   Distribution: temurin
+2026-12-17T15:47:25.8275101Z   Version: 21.0.13+2
+2026-12-17T15:47:25.8277362Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:47:25.8281362Z 
+2026-12-17T15:47:25.8283261Z ##[endgroup]
+2026-12-17T15:47:25.8323693Z Creating settings.xml with server-id: github
+2026-12-17T15:47:25.8326323Z Writing to /home/runner/.m2/settings.xml
+2026-12-17T15:47:25.8342007Z Configured MAVEN_ARGS to include -ntp to suppress Maven transfer progress logs. Set 'show-download-progress: true' to keep the download progress output.
+2026-12-17T15:47:25.9920466Z gradle cache is not found
+2026-12-17T15:47:26.0789853Z Cache hit for: setup-java-Linux-x64-gradle-wrapper-3fac400b98c8d5d28c3caf0996d8c3c017f12f7d012494163abc6c572adee6ce
+2026-12-17T15:47:26.9534417Z Received 150807865 of 150807865 (100.0%), 178.9 MBs/sec
+2026-12-17T15:47:26.9537130Z Cache Size: ~144 MB (150807865 B)
+2026-12-17T15:47:26.9726944Z [command]/usr/bin/tar -xf /home/runner/work/_temp/ebeda014-9d6d-49a8-a0de-ba0e482a41e1/cache.tzst -P -C /home/runner/work/C17NotifyReplace/C17NotifyReplace --use-compress-program unzstd
+2026-12-17T15:47:27.2995433Z Cache restored successfully
+2026-12-17T15:47:27.3063463Z gradle-wrapper cache restored from key: setup-java-Linux-x64-gradle-wrapper-3fac400b98c8d5d28c3caf0996d8c3c017f12f7d012494163abc6c572adee6ce
+2026-12-17T15:47:27.3333642Z ##[group]Run set -euo pipefail
+2026-12-17T15:47:27.3334854Z [36;1mset -euo pipefail[0m
+2026-12-17T15:47:27.3336595Z [36;1mcurrent_name=$(sed -nE 's/^project\.app\.versionName="?([^"[:space:]]+)"?$/\1/p' gradle.properties)[0m
+2026-12-17T15:47:27.3338967Z [36;1mcurrent_code=$(sed -nE 's/^project\.app\.versionCode=([0-9]+)$/\1/p' gradle.properties)[0m
+2026-12-17T15:47:27.3340668Z [36;1mtest -n "$current_name"[0m
+2026-12-17T15:47:27.3342011Z [36;1mtest -n "$current_code"[0m
+2026-12-17T15:47:27.3343223Z [36;1m# 小版本号存在仓库的 build-number.txt，每次 CI 构建 +1 并写回仓库：[0m
+2026-12-17T15:47:27.3344898Z [36;1m#   versionName = re.18.1、re.18.2、re.18.3 …（base 仍是 gradle.properties 里的 re.18）[0m
+2026-12-17T15:47:27.3346611Z [36;1m#   versionCode = 基础 versionCode + 小版本号（单调递增，可覆盖升级）[0m
+2026-12-17T15:47:27.3348172Z [36;1m# actions/checkout 默认 detached HEAD；先切回 master 并同步，再读最新小版本号 +1，[0m
+2026-12-17T15:47:27.3349675Z [36;1m# 然后把它写回仓库并提交（[skip ci] 防止触发下一次构建）。[0m
+2026-12-17T15:47:27.3351101Z [36;1mgit checkout master[0m
+2026-12-17T15:47:27.3352226Z [36;1mgit pull --rebase origin master[0m
+2026-12-17T15:47:27.3353715Z [36;1mcurrent_build=$(tr -dc '0-9' < build-number.txt 2>/dev/null || true)[0m
+2026-12-17T15:47:27.3355280Z [36;1mcurrent_build=${current_build:-0}[0m
+2026-12-17T15:47:27.3356487Z [36;1mnext_build=$(( current_build + 1 ))[0m
+2026-12-17T15:47:27.3357709Z [36;1mbump="${current_name}.${next_build}"[0m
+2026-12-17T15:47:27.3358969Z [36;1mcode=$(( current_code + next_build ))[0m
+2026-12-17T15:47:27.3360307Z [36;1mprintf '%s\n' "$next_build" > build-number.txt[0m
+2026-12-17T15:47:27.3362498Z [36;1msed -i -E "s|^project\.app\.versionName=.*|project.app.versionName=\"${bump}\"|" gradle.properties[0m
+2026-12-17T15:47:27.3364987Z [36;1msed -i -E "s|^project\.app\.versionCode=.*|project.app.versionCode=${code}|" gradle.properties[0m
+2026-12-17T15:47:27.3366967Z [36;1mecho "APP_VERSION_NAME=${bump}" >> "$GITHUB_ENV"[0m
+2026-12-17T15:47:27.3368408Z [36;1mecho "APP_VERSION_CODE=${code}" >> "$GITHUB_ENV"[0m
+2026-12-17T15:47:27.3369796Z [36;1mgit config user.name "github-actions[bot]"[0m
+2026-12-17T15:47:27.3371700Z [36;1mgit config user.email "41898282+github-actions[bot]@users.noreply.github.com"[0m
+2026-12-17T15:47:27.3373451Z [36;1mgit add build-number.txt gradle.properties[0m
+2026-12-17T15:47:27.3374763Z [36;1mif ! git diff --cached --quiet; then[0m
+2026-12-17T15:47:27.3376221Z [36;1m  git commit -m "chore: bump build number ${next_build} [skip ci]"[0m
+2026-12-17T15:47:27.3377675Z [36;1m  git push origin master[0m
+2026-12-17T15:47:27.3378702Z [36;1mfi[0m
+2026-12-17T15:47:27.3422018Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-17T15:47:27.3423343Z env:
+2026-12-17T15:47:27.3424208Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:47:27.3427164Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:47:27.3431247Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:27.3433496Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:47:27.3435282Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:47:27.3436738Z   MAVEN_ARGS: -ntp
+2026-12-17T15:47:27.3437614Z ##[endgroup]
+2026-12-17T15:47:27.3662547Z Already on 'master'
+2026-12-17T15:47:27.3665535Z Your branch is up to date with 'origin/master'.
+2026-12-17T15:47:27.5342382Z From https://github.com/dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:27.5344537Z  * branch            master     -> FETCH_HEAD
+2026-12-17T15:47:27.5397808Z Already up to date.
+2026-12-17T15:47:27.5610528Z [master bb278f6] chore: bump build number 9 [skip ci]
+2026-12-17T15:47:27.5612511Z  2 files changed, 3 insertions(+), 3 deletions(-)
+2026-12-17T15:47:28.7115602Z To https://github.com/dreamdemo1993/C17NotifyReplace
+2026-12-17T15:47:28.7116617Z    0627f88..bb278f6  master -> master
+2026-12-17T15:47:28.7202931Z ##[group]Run set -o pipefail
+2026-12-17T15:47:28.7203285Z [36;1mset -o pipefail[0m
+2026-12-17T15:47:28.7203751Z [36;1m./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease 2>&1 | tee build.log[0m
+2026-12-17T15:47:28.7236509Z shell: /usr/bin/bash -e {0}
+2026-12-17T15:47:28.7236776Z env:
+2026-12-17T15:47:28.7237006Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:47:28.7237949Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:47:28.7239063Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:47:28.7239741Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:47:28.7240277Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:47:28.7240711Z   MAVEN_ARGS: -ntp
+2026-12-17T15:47:28.7241255Z   APP_VERSION_NAME: re.19.5.6.7.8.9
+2026-12-17T15:47:28.7241555Z   APP_VERSION_CODE: 2026121835
+2026-12-17T15:47:28.7241906Z ##[endgroup]
+2026-12-17T15:47:31.3862645Z 
+2026-12-17T15:47:31.3863531Z Welcome to Gradle 9.8.0!
+2026-12-17T15:47:31.3871546Z 
+2026-12-17T15:47:31.3876918Z Here are the highlights of this release:
+2026-12-17T15:47:31.3889981Z  - Java 27 support
+2026-12-17T15:47:31.3891026Z  - Maven mirror settings reuse
+2026-12-17T15:47:31.3892174Z  - Linked problem locations in build output
+2026-12-17T15:47:31.3892882Z 
+2026-12-17T15:47:31.3893475Z For more details see https://docs.gradle.org/9.8.0/release-notes.html
+2026-12-17T15:47:31.3894369Z 
+2026-12-17T15:47:31.7838733Z Starting a Gradle Daemon (subsequent builds will be faster)
+2026-12-17T15:48:50.9860668Z > Task :app:preBuild UP-TO-DATE
+2026-12-17T15:48:50.9885394Z > Task :app:preDebugBuild UP-TO-DATE
+2026-12-17T15:48:51.0854005Z > Task :app:generateDebugBuildConfig
+2026-12-17T15:48:51.0855464Z > Task :app:generateDebugResources
+2026-12-17T15:48:51.2951056Z > Task :app:packageDebugResources
+2026-12-17T15:49:11.2838558Z > Task :app:processDebugNavigationResources
+2026-12-17T15:49:15.6840041Z > Task :app:parseDebugLocalResources
+2026-12-17T15:49:18.2843556Z > Task :app:javaPreCompileDebug
+2026-12-17T15:49:18.3872207Z > Task :app:generateDebugRFile
+2026-12-17T15:49:18.4837947Z > Task :app:checkDebugAarMetadata
+2026-12-17T15:49:34.9883966Z > Task :app:mapDebugSourceSetPaths
+2026-12-17T15:49:35.1852104Z > Task :app:compileDebugNavigationResources
+2026-12-17T15:49:37.4902596Z > Task :app:createDebugCompatibleScreenManifests
+2026-12-17T15:49:37.4961880Z > Task :app:extractDeepLinksDebug
+2026-12-17T15:49:37.8845537Z > Task :app:mergeDebugResources
+2026-12-17T15:49:38.2854242Z > Task :app:processDebugMainManifest
+2026-12-17T15:49:38.4843167Z > Task :app:processDebugManifest
+2026-12-17T15:49:38.4883134Z > Task :app:preDebugUnitTestBuild UP-TO-DATE
+2026-12-17T15:49:38.4935178Z > Task :app:javaPreCompileDebugUnitTest
+2026-12-17T15:49:38.4974908Z > Task :app:processDebugManifestForPackage
+2026-12-17T15:49:39.3882196Z > Task :app:preReleaseBuild UP-TO-DATE
+2026-12-17T15:49:39.3911891Z > Task :app:generateReleaseBuildConfig
+2026-12-17T15:49:39.3914915Z > Task :app:generateReleaseResources
+2026-12-17T15:49:39.4842243Z > Task :app:packageReleaseResources
+2026-12-17T15:49:39.5855913Z > Task :app:processReleaseNavigationResources
+2026-12-17T15:49:39.6841067Z > Task :app:javaPreCompileRelease
+2026-12-17T15:49:39.6842563Z > Task :app:extractProguardFiles
+2026-12-17T15:49:39.6843269Z > Task :app:parseReleaseLocalResources
+2026-12-17T15:49:39.6843956Z > Task :app:extractDeepLinksRelease
+2026-12-17T15:49:39.7841247Z > Task :app:generateReleaseRFile
+2026-12-17T15:49:39.8900474Z > Task :app:processReleaseMainManifest
+2026-12-17T15:49:40.0842033Z > Task :app:processDebugResources
+2026-12-17T15:49:40.0891870Z > Task :app:mergeReleaseJniLibFolders
+2026-12-17T15:49:40.8842475Z > Task :app:mergeReleaseNativeLibs
+2026-12-17T15:49:42.6840735Z > Task :app:checkReleaseDuplicateClasses
+2026-12-17T15:49:42.7842909Z 
+2026-12-17T15:49:42.7849293Z > Task :app:stripReleaseDebugSymbols
+2026-12-17T15:49:42.7857912Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so. Run with --info option to learn more.
+2026-12-17T15:49:42.8884654Z 
+2026-12-17T15:49:42.8912026Z > Task :app:mergeReleaseArtProfile
+2026-12-17T15:49:42.8941835Z > Task :app:extractReleaseNativeSymbolTables
+2026-12-17T15:49:42.8971595Z > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+2026-12-17T15:49:42.9001413Z > Task :app:checkReleaseAarMetadata
+2026-12-17T15:49:42.9002349Z > Task :app:mapReleaseSourceSetPaths
+2026-12-17T15:49:42.9031680Z > Task :app:compileReleaseNavigationResources
+2026-12-17T15:49:43.6841506Z > Task :app:createReleaseCompatibleScreenManifests
+2026-12-17T15:49:43.7837666Z > Task :app:processReleaseManifest
+2026-12-17T15:49:44.1853864Z > Task :app:processReleaseManifestForPackage
+2026-12-17T15:49:44.1901734Z > Task :app:mergeReleaseStartupProfile
+2026-12-17T15:49:44.1941901Z > Task :app:generateReleaseAssets UP-TO-DATE
+2026-12-17T15:49:44.3857702Z > Task :app:mergeReleaseResources
+2026-12-17T15:49:44.5872954Z > Task :app:mergeReleaseAssets
+2026-12-17T15:49:44.6841756Z > Task :app:compressReleaseAssets
+2026-12-17T15:49:44.8862384Z > Task :app:extractReleaseVersionControlInfo
+2026-12-17T15:49:45.1843715Z > Task :app:collectReleaseDependencies
+2026-12-17T15:49:45.3843829Z > Task :app:processReleaseResources
+2026-12-17T15:49:45.4881840Z > Task :app:sdkReleaseDependencyData
+2026-12-17T15:49:45.4941596Z > Task :app:validateSigningRelease
+2026-12-17T15:49:45.5001504Z > Task :app:writeReleaseAppMetadata
+2026-12-17T15:49:45.5031668Z > Task :app:writeReleaseSigningConfigVersions
+2026-12-17T15:49:46.6849509Z > Task :app:kspDebugKotlin
+2026-12-17T15:49:46.6868798Z > Task :app:kspReleaseKotlin
+2026-12-17T15:50:16.6862096Z > Task :app:compileDebugKotlin
+2026-12-17T15:50:31.4859720Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/component/blur/BlurExt.kt:44:9 Unresolved reference 'drawContent'.
+2026-12-17T15:50:31.4862851Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/liquid/Lens.kt:47:44 Argument type mismatch: actual type is 'Int', but 'Float' was expected.
+2026-12-17T15:50:31.4868176Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:106:23 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.4879071Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.4879960Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.4882068Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.4910427Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.4911807Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.4913107Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.4915563Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:115:36 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.4917861Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.4918978Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.4920160Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.4921490Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.4922513Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.4924097Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.4926177Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:134:17 Unresolved reference 'not' for operator '!'.
+2026-12-17T15:50:31.4929212Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:206:17 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.4931610Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.4932514Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.4933540Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.4934410Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.4935400Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.4936681Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.5852236Z 
+2026-12-17T15:50:31.5853644Z > Task :app:compileReleaseKotlin FAILED
+2026-12-17T15:50:31.5855403Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/component/blur/BlurExt.kt:44:9 Unresolved reference 'drawContent'.
+2026-12-17T15:50:31.5858097Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/liquid/Lens.kt:47:44 Argument type mismatch: actual type is 'Int', but 'Float' was expected.
+2026-12-17T15:50:31.5939735Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:106:23 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.5971911Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.5973162Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.6001871Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.6031538Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.6062035Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6086448Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6089746Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:115:36 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.6092880Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.6094831Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.6095993Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.6096968Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.6097897Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6099156Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6101318Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:134:17 Unresolved reference 'not' for operator '!'.
+2026-12-17T15:50:31.6104436Z e: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/main/MainShell.kt:206:17 Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method. None of the following functions is applicable:
+2026-12-17T15:50:31.6107209Z fun <T> Lazy<T>.getValue(thisRef: Any?, property: KProperty<*>): T
+2026-12-17T15:50:31.6108740Z fun <V> KProperty0<V>.getValue(thisRef: Any?, property: KProperty<*>): V
+2026-12-17T15:50:31.6109967Z fun <T, V> KProperty1<T, V>.getValue(thisRef: T, property: KProperty<*>): V
+2026-12-17T15:50:31.6111176Z fun <K, V> Map<K, V>.getValue(key: K): V
+2026-12-17T15:50:31.6112227Z fun <V, V1 : V> Map<in String, V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6113518Z fun <V, V1 : V> MutableMap<in String, out V>.getValue(thisRef: Any?, property: KProperty<*>): V1
+2026-12-17T15:50:31.6114456Z 
+2026-12-17T15:50:31.6114858Z > Task :app:compileDebugKotlin FAILED
+2026-12-17T15:50:31.6115480Z 
+2026-12-17T15:50:31.6116592Z [Incubating] Problems report is available at: file:///home/runner/work/C17NotifyReplace/C17NotifyReplace/build/reports/problems/problems-report.html
+2026-12-17T15:50:31.6117892Z 
+2026-12-17T15:50:31.6118282Z FAILURE: Build completed with 2 failures.
+2026-12-17T15:50:31.6118835Z 
+2026-12-17T15:50:31.6119206Z 1: Task failed with an exception.
+2026-12-17T15:50:31.6119840Z -----------
+2026-12-17T15:50:31.6120365Z * What went wrong:
+2026-12-17T15:50:31.6121597Z Execution failed for task ':app:compileReleaseKotlin' (registered by plugin 'com.android.internal.application').
+2026-12-17T15:50:31.6123294Z > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+2026-12-17T15:50:31.6124547Z    > Kotlin compiler: UNRESOLVED_REFERENCE
+2026-12-17T15:50:31.6125279Z        Kotlin compiler error
+2026-12-17T15:50:31.6125989Z          Unresolved reference 'drawContent'.
+2026-12-17T15:50:31.6127402Z          Location: /home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/component/blur/BlurExt.kt:44
+2026-12-17T15:50:31.6128677Z 
+2026-12-17T15:50:31.6128999Z * Try:
+2026-12-17T15:50:31.6129678Z > Run with --stacktrace option to get the stack trace.
+2026-12-17T15:50:31.6130618Z > Run with --info or --debug option to get more log output.
+2026-12-17T15:50:31.6131947Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-17T15:50:31.6133249Z > Get more help at https://help.gradle.org.
+2026-12-17T15:50:31.6138625Z ==============================================================================
+2026-12-17T15:50:31.6139410Z 
+2026-12-17T15:50:31.6139821Z 2: Task failed with an exception.
+2026-12-17T15:50:31.6140523Z -----------
+2026-12-17T15:50:31.6141293Z * What went wrong:
+2026-12-17T15:50:31.6142364Z Execution failed for task ':app:compileDebugKotlin' (registered by plugin 'com.android.internal.application').
+2026-12-17T15:50:31.6147908Z > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+2026-12-17T15:50:31.6149312Z    > Kotlin compiler: UNRESOLVED_REFERENCE
+2026-12-17T15:50:31.6151640Z        Kotlin compiler error
+2026-12-17T15:50:31.6154206Z          Unresolved reference 'drawContent'.
+2026-12-17T15:50:31.6157458Z          Location: /home/runner/work/C17NotifyReplace/C17NotifyReplace/app/src/main/java/com/c17/notify/replace/ui/component/blur/BlurExt.kt:44
+2026-12-17T15:50:31.6158383Z 
+2026-12-17T15:50:31.6158888Z * Try:
+2026-12-17T15:50:31.6159752Z > Run with --stacktrace option to get the stack trace.
+2026-12-17T15:50:31.6160536Z > Run with --info or --debug option to get more log output.
+2026-12-17T15:50:31.6161743Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-17T15:50:31.6162692Z > Get more help at https://help.gradle.org.
+2026-12-17T15:50:31.6163413Z ==============================================================================
+2026-12-17T15:50:31.6163926Z 
+2026-12-17T15:50:31.6164480Z Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+2026-12-17T15:50:31.6165235Z 
+2026-12-17T15:50:31.6166127Z You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+2026-12-17T15:50:31.6167232Z 
+2026-12-17T15:50:31.6168644Z For more on this, please refer to https://docs.gradle.org/9.8.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+2026-12-17T15:50:31.6169843Z 
+2026-12-17T15:50:31.6170065Z BUILD FAILED in 3m 1s
+2026-12-17T15:50:31.6170589Z 55 actionable tasks: 55 executed
+2026-12-17T15:50:32.0742324Z ##[error]Process completed with exit code 1.
+2026-12-17T15:50:32.0800241Z ##[group]Run set -euo pipefail
+2026-12-17T15:50:32.0800633Z [36;1mset -euo pipefail[0m
+2026-12-17T15:50:32.0801547Z [36;1msummary=$(grep -E '^e: |[Ee]rror:|Execution failed|FAILURE:|Lint found|\.(kt|xml):[0-9]+: ' build.log | head -60 || true)[0m
+2026-12-17T15:50:32.0802106Z [36;1mif [[ -z "$summary" ]]; then[0m
+2026-12-17T15:50:32.0802389Z [36;1m  summary=$(tail -60 build.log)[0m
+2026-12-17T15:50:32.0802664Z [36;1mfi[0m
+2026-12-17T15:50:32.0802889Z [36;1mlint_report=""[0m
+2026-12-17T15:50:32.0803230Z [36;1mif [[ -f app/build/reports/lint-results-release.txt ]]; then[0m
+2026-12-17T15:50:32.0803819Z [36;1m  lint_report=$(head -60 app/build/reports/lint-results-release.txt)[0m
+2026-12-17T15:50:32.0804223Z [36;1mfi[0m
+2026-12-17T15:50:32.0804510Z [36;1msummary="${summary}${lint_report:+$'\n\n'"$lint_report"}"[0m
+2026-12-17T15:50:32.0804935Z [36;1mjq -n --arg title "编译失败" --arg summary "$summary" \[0m
+2026-12-17T15:50:32.0805485Z [36;1m  '{name: "compile-errors", head_sha: env.SHA, status: "completed", conclusion: "failure",[0m
+2026-12-17T15:50:32.0806026Z [36;1m    output: {title: $title, summary: $summary}}' > payload.json[0m
+2026-12-17T15:50:32.0806452Z [36;1mcurl --fail-with-body --silent --show-error \[0m
+2026-12-17T15:50:32.0807140Z [36;1m  -H "Authorization: ***" \[0m
+2026-12-17T15:50:32.0807487Z [36;1m  -H "Accept: application/vnd.github+json" \[0m
+2026-12-17T15:50:32.0807905Z [36;1m  -X POST "https://api.github.com/repos/${REPO}/check-runs" \[0m
+2026-12-17T15:50:32.0808315Z [36;1m  --data @payload.json > /dev/null[0m
+2026-12-17T15:50:32.0841163Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-17T15:50:32.0841533Z env:
+2026-12-17T15:50:32.0841756Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:50:32.0842654Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:50:32.0843813Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:50:32.0844446Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:50:32.0844946Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:50:32.0845347Z   MAVEN_ARGS: -ntp
+2026-12-17T15:50:32.0845584Z   APP_VERSION_NAME: re.19.5.6.7.8.9
+2026-12-17T15:50:32.0846084Z   APP_VERSION_CODE: 2026121835
+2026-12-17T15:50:32.0848521Z   GH_TOKEN: ***
+2026-12-17T15:50:32.0848766Z   REPO: dreamdemo1993/C17NotifyReplace
+2026-12-17T15:50:32.0849083Z   SHA: 0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:50:32.0849384Z ##[endgroup]
+2026-12-17T15:50:32.6426451Z ##[group]Run exit 1
+2026-12-17T15:50:32.6426734Z [36;1mexit 1[0m
+2026-12-17T15:50:32.6458756Z shell: /usr/bin/bash -e {0}
+2026-12-17T15:50:32.6459016Z env:
+2026-12-17T15:50:32.6459236Z   APK_OUTPUT_PATH: app/build/outputs/apk
+2026-12-17T15:50:32.6460133Z   COMMIT_MESSAGE: New push to GitHub!
+
+build: compileSdkMinor 用 Int（AGP 9.4.1 类型为 Int?）
+
+by dreamdemo1993
+https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+
+2026-12-17T15:50:32.6461449Z   COMMIT_URL: https://github.com/dreamdemo1993/C17NotifyReplace/commit/0627f88091dd7ef9dbfb2f8dbc5925bfc434fa52
+2026-12-17T15:50:32.6462081Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:50:32.6462593Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-17T15:50:32.6462990Z   MAVEN_ARGS: -ntp
+2026-12-17T15:50:32.6463221Z   APP_VERSION_NAME: re.19.5.6.7.8.9
+2026-12-17T15:50:32.6463495Z   APP_VERSION_CODE: 2026121835
+2026-12-17T15:50:32.6463776Z ##[endgroup]
+2026-12-17T15:50:32.6520065Z ##[error]Process completed with exit code 1.
+2026-12-17T15:50:32.6678335Z Post job cleanup.
+2026-12-17T15:50:32.8346580Z Post job cleanup.
+2026-12-17T15:50:32.9300423Z [command]/usr/bin/git version
+2026-12-17T15:50:32.9361760Z git version 2.56.1
+2026-12-17T15:50:32.9405192Z Temporarily overriding HOME='/home/runner/work/_temp/cc2e4912-3f75-4cf5-b1c3-4a6741d4819c' before making global git config changes
+2026-12-17T15:50:32.9406789Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T15:50:32.9411737Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/C17NotifyReplace/C17NotifyReplace
+2026-12-17T15:50:32.9450411Z Removing SSH command configuration
+2026-12-17T15:50:32.9459316Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T15:50:32.9501162Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T15:50:32.9819574Z Removing HTTP extra header
+2026-12-17T15:50:32.9827331Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T15:50:32.9878620Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T15:50:33.0202338Z Removing includeIf entries pointing to credentials config files
+2026-12-17T15:50:33.0210311Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T15:50:33.0249863Z includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git.path
+2026-12-17T15:50:33.0251794Z includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git/worktrees/*.path
+2026-12-17T15:50:33.0265596Z includeif.gitdir:/github/workspace/.git.path
+2026-12-17T15:50:33.0266367Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-17T15:50:33.0271700Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git.path
+2026-12-17T15:50:33.0301891Z /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0317004Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git.path /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0367041Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git/worktrees/*.path
+2026-12-17T15:50:33.0426364Z /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0434970Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/C17NotifyReplace/C17NotifyReplace/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0486648Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-17T15:50:33.0504727Z /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0516394Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0554854Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-17T15:50:33.0581537Z /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0590606Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config
+2026-12-17T15:50:33.0649490Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T15:50:33.0922543Z Removing credentials config '/home/runner/work/_temp/git-credentials-71b1df59-018b-4d8f-9b77-21e305ed35d9.config'
+2026-12-17T15:50:33.1081948Z Cleaning up orphan processes
+2026-12-17T15:50:33.1398324Z Terminate orphan process: pid (2515) (java)
+2026-12-17T15:50:33.1475572Z Terminate orphan process: pid (2767) (java)

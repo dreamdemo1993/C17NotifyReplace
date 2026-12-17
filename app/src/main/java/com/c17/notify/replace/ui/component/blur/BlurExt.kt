@@ -39,10 +39,9 @@ fun rememberBlurEnabled(): State<Boolean> =
 fun rememberBlurBackdrop(enabled: Boolean = LocalBlurEnabled.current): LayerBackdrop? {
     if (!enabled || !isRuntimeShaderSupported()) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
+    // 0.9.5: rememberLayerBackdrop 改为接收 backgroundColor / onDrawUnderlay，
+    // 原 lambda 里的 drawRect(surfaceColor) 变成 backgroundColor 参数。
+    return rememberLayerBackdrop(backgroundColor = surfaceColor)
 }
 
 @Composable
