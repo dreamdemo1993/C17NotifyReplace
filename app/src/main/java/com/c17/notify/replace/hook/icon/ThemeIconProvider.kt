@@ -52,25 +52,26 @@ internal class ThemeIconProvider(
 
     fun resolve(context: Context, sbn: StatusBarNotification): Bitmap? {
         val rawPackage = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
-        // LSPosed 的「Xposed 模块已更新」通知以 package="android" 发出，tag 才是真正来源。
-        // android 没有 launcher 入口，主题引擎只会给默认占位图（粉色块）；改用 LSPosed
-        // Manager 自己的包名解析，就能拿到桌面上的 LSPosed 主题图标（带当前主题遮罩）。
-        val packageName = if (isLspModuleUpdatedNotification(sbn, rawPackage)) {
-            diagnostics.report(
-                level = DiagnosticLevel.Info,
-                event = DiagnosticEvent.PackageIconResolved,
-                message = "角标诊断：LSP 模块更新通知改用 LSPosed 桌面主题图标",
-                attributes = mapOf(
-                    "package" to LSPOSED_MANAGER_PACKAGE,
-                    "key" to sbn.key,
-                ),
-                occurrence = OccurrencePolicy.Once("lsp_themed_icon:${sbn.key}"),
-            )
-            LSPOSED_MANAGER_PACKAGE
-        } else {
-            rawPackage
+        // LSPosed 的「Xposed 模块已更新」通知以 package="android" 发出，tag 才是真正来源，
+        // 主题引擎按 android 解析只会给默认占位图（粉色块）。LSPosed Manager 又没有独立安装包
+        // （Activity 注入在 com.android.shell 里，PackageManager 查不到 org.lsposed.manager），
+        // 所以直接用内嵌的 LSPosed launcher 图标并套主题遮罩（LsposedIcon），不再走主题引擎。
+        if (isLspModuleUpdatedNotification(sbn, rawPackage)) {
+            val themed = LsposedIcon.themedDrawable(context)?.let { drawable ->
+                drawable.toBitmapSafe()
+            }
+            if (themed != null) {
+                diagnostics.report(
+                    level = DiagnosticLevel.Info,
+                    event = DiagnosticEvent.PackageIconResolved,
+                    message = "角标诊断：LSP 模块更新通知使用内嵌 LSPosed 图标 + 主题遮罩",
+                    attributes = mapOf("package" to LSPOSED_MANAGER_PACKAGE, "key" to sbn.key),
+                    occurrence = OccurrencePolicy.Once("lsp_themed_icon:${sbn.key}"),
+                )
+                return themed
+            }
         }
-        return resolveByPackage(context, packageName, sbn.user, sbn.publicUserId)
+        return resolveByPackage(context, rawPackage, sbn.user, sbn.publicUserId)
     }
 
     private fun isLspModuleUpdatedNotification(
@@ -78,6 +79,13 @@ internal class ThemeIconProvider(
         packageName: String,
     ): Boolean = packageName == "android" &&
         sbn.notification?.channelId == "lsposed_module_updated"
+
+    @Suppress("DEPRECATION")
+    private fun Drawable.toBitmapSafe(): Bitmap? = try {
+        (this as? android.graphics.drawable.BitmapDrawable)?.bitmap
+    } catch (_: Throwable) {
+        null
+    }
 
     /**
      * Same theme icon for the host paths that only hand over a package name: with "hide notification
@@ -252,14 +260,7 @@ internal class ThemeIconProvider(
         userId: Int,
     ): Bitmap? {
         val packageManager = context.packageManager
-        // LSPosed Manager 没有独立安装包：它的 MainActivity 被注入到 com.android.shell 进程，
-        // 直接按 org.lsposed.manager 查 PackageManager 必然为空（20:18 日志的 stage=package_info）。
-        // 用真实的 ComponentName 取 ActivityInfo，图标资源才指向 LSPosed 自己的 launcher icon。
-        val packageInfo = if (packageName == LSPOSED_MANAGER_PACKAGE) {
-            packageManager.resolveLspManagerInfo(context, user, userId)
-        } else {
-            packageManager.resolvePackageInfo(context, packageName, user, userId)
-        }
+        val packageInfo = packageManager.resolvePackageInfo(context, packageName, user, userId)
         if (packageInfo == null) {
             diagnostics.report(
                 level = DiagnosticLevel.Debug,
@@ -421,23 +422,6 @@ internal class ThemeIconProvider(
             cause = exception,
         )
         null
-    }
-
-    /** LSPosed 的 Manager Activity 注入在 shell 进程里，按 ComponentName 才能拿到它的图标资源。 */
-    @Suppress("DEPRECATION")
-    private fun PackageManager.resolveLspManagerInfo(
-        context: Context,
-        user: UserHandle?,
-        userId: Int,
-    ): ResolvedPackageInfo? {
-        val component = ComponentName(LSPOSED_SHELL_PACKAGE, LSPOSED_MANAGER_ACTIVITY)
-        val activityInfo = getActivityInfoAsUserOrNull(component, userId)
-            ?: getActivityInfoOrNull(component)
-            ?: return null
-        val applicationInfo = getApplicationInfoAsUserOrNull(LSPOSED_SHELL_PACKAGE, userId)
-            ?: getApplicationInfoOrNull(LSPOSED_SHELL_PACKAGE)
-            ?: return null
-        return ResolvedPackageInfo(itemInfo = activityInfo, applicationInfo = applicationInfo)
     }
 
     @Suppress("DEPRECATION")
@@ -754,8 +738,6 @@ internal class ThemeIconProvider(
 
     private companion object {
         const val LSPOSED_MANAGER_PACKAGE = "org.lsposed.manager"
-        const val LSPOSED_SHELL_PACKAGE = "com.android.shell"
-        const val LSPOSED_MANAGER_ACTIVITY = "org.lsposed.manager.ui.activity.MainActivity"
         const val UX_ICON_PACKAGE_MANAGER_EXT = "android.app.UxIconPackageManagerExt"
         const val ICON_CONTENT_RATIO = 1f
         const val OPAQUE_ALPHA_THRESHOLD = 8
