@@ -116,15 +116,38 @@ private const val SOFTWARE_VERSION_PROPERTY = "ro.build.display.id.show"
 private val HOME_CARD_HORIZONTAL_PADDING = 12.dp
 private val HOME_CARD_SPACING = 12.dp
 
-/** 首页状态大卡的语义状态色（与主题主色解耦，避免整屏只有一种蓝）。 */
-private val StatusGreenLight = Color(0xFF2E9B57)
-private val StatusGreenDark = Color(0xFF81C784)
-private val StatusGreenContainerLight = Color(0xFFE3F6E8)
-private val StatusGreenContainerDark = Color(0xFF163523)
-private val StatusAmberLight = Color(0xFFC77700)
-private val StatusAmberDark = Color(0xFFFFB300)
-private val StatusAmberContainerLight = Color(0xFFFFF3D6)
-private val StatusAmberContainerDark = Color(0xFF3A3018)
+/** 首页状态大卡的语义色板：容器底色 + 前景强调色，全部与主题主色解耦。 */
+private data class HomeStatusPalette(
+    val container: Color,
+    val accent: Color,
+)
+
+/** 状态色取自参考设计：运行中浅绿 / 异常琥珀 / 已停用浅红，三种状态一眼可分。 */
+@Composable
+private fun rememberHomeStatusPalette(runState: ModuleRunState): HomeStatusPalette {
+    val isDark = LocalAppDarkMode.current
+    return remember(runState, isDark) {
+        when (runState) {
+            ModuleRunState.Running -> if (isDark) {
+                HomeStatusPalette(container = Color(0xFF1B3A26), accent = Color(0xFF81C784))
+            } else {
+                HomeStatusPalette(container = Color(0xFFDEFAE4), accent = Color(0xFF4DB151))
+            }
+
+            ModuleRunState.Warning -> if (isDark) {
+                HomeStatusPalette(container = Color(0xFF3A3420), accent = Color(0xFFFFB300))
+            } else {
+                HomeStatusPalette(container = Color(0xFFFFF8E1), accent = Color(0xFFC77700))
+            }
+
+            ModuleRunState.Stopped -> if (isDark) {
+                HomeStatusPalette(container = Color(0xFF3A2020), accent = Color(0xFFEF5350))
+            } else {
+                HomeStatusPalette(container = Color(0xFFFDE8E8), accent = Color(0xFFE53935))
+            }
+        }
+    }
+}
 
 @Composable
 fun HomeScreen(
@@ -324,19 +347,11 @@ private fun StatusSection(
         state.config.rulesEnabled -> ModuleRunState.Running
         else -> ModuleRunState.Stopped
     }
-    // 状态色走语义色（运行中=绿 / 异常=琥珀 / 停用=中性），不再用主题主色：
-    // 否则状态大卡与下面全宽主按钮会是两块并排的大面积蓝色。
-    val isDark = LocalAppDarkMode.current
-    val accentColor = when (runState) {
-        ModuleRunState.Running -> if (isDark) StatusGreenDark else StatusGreenLight
-        ModuleRunState.Warning -> if (isDark) StatusAmberDark else StatusAmberLight
-        ModuleRunState.Stopped -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    val containerColor = when (runState) {
-        ModuleRunState.Running -> if (isDark) StatusGreenContainerDark else StatusGreenContainerLight
-        ModuleRunState.Warning -> if (isDark) StatusAmberContainerDark else StatusAmberContainerLight
-        ModuleRunState.Stopped -> MiuixTheme.colorScheme.surfaceContainerHigh
-    }
+    // 状态卡走语义状态色（运行中=绿 / 异常=琥珀 / 停用=红），不再用主题主色：
+    // 否则状态大卡会和下面的主按钮是两块并排的大面积蓝色，没有区分度。
+    val statusPalette = rememberHomeStatusPalette(runState)
+    val accentColor = statusPalette.accent
+    val containerColor = statusPalette.container
     val statusTitle = when {
         state.frameworkConnection == null -> stringResource(R.string.status_hero_inactive_title)
         state.missingScopes.isNotEmpty() -> stringResource(R.string.status_hero_missing_scopes_title)
@@ -474,7 +489,14 @@ private fun StatusSection(
                 onClick = onSyncRules,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = state.canEditConfig,
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                // 主操作按钮用 tonal 填充（浅蓝底 + 蓝字），与左侧语义色状态卡形成区分，
+                // 不再整屏只有饱和蓝：状态卡负责「状态」，按钮负责「操作」。
+                colors = ButtonDefaults.buttonColors(
+                    color = MiuixTheme.colorScheme.tertiaryContainer,
+                    disabledColor = MiuixTheme.colorScheme.disabledSecondaryVariant,
+                    contentColor = MiuixTheme.colorScheme.onTertiaryContainer,
+                    disabledContentColor = MiuixTheme.colorScheme.disabledOnSecondaryVariant,
+                ),
             ) {
                 Text(
                     text = when (state.syncStage) {
