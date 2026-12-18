@@ -40,22 +40,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          current_name=$(sed -nE 's/^project\.app\.versionName="?([^"[:space:]]+)"?$/\1/p' gradle.properties)
-          current_code=$(sed -nE 's/^project\.app\.versionCode=([0-9]+)$/\1/p' gradle.properties)
-          test -n "$current_name"
-          test -n "$current_code"
-          # 小版本号存在仓库的 build-number.txt，每次 CI 构建 +1 并写回仓库：
-          #   versionName = re.18.1、re.18.2、re.18.3 …（base 仍是 gradle.properties 里的 re.18）
-          #   versionCode = 基础 versionCode + 小版本号（单调递增，可覆盖升级）
-          # actions/checkout 默认 detached HEAD；先切回 master 并同步，再读最新小版本号 +1，
-          # 然后把它写回仓库并提交（[skip ci] 防止触发下一次构建）。
+          # actions/checkout 默认 detached HEAD；先切回 master 并同步，再读基准版本与 patch 号。
           git checkout master
           git pull --rebase origin master
+          base_name=$(sed -nE 's/^project\.app\.versionName="?([^"[:space:]]+)"?$/\1/p' gradle.properties)
+          base_code=$(sed -nE 's/^project\.app\.versionCode=([0-9]+)$/\1/p' gradle.properties)
+          test -n "$base_name"
+          test -n "$base_code"
+          # 版本号规则：仓库里的 gradle.properties 只保存「基准版本」（如 re20），
+          # 每次 CI 构建只在 patch 位 +1：re20.1、re20.2、re20.3 …
+          #   versionName = <base>.<patch>（patch 存在 build-number.txt）
+          #   versionCode = 基准 versionCode + patch（同一 base 内单调递增；换 base 时基准 +100）
+          # 关键：自增后的版本只写进工作区给本次构建用，不回写 gradle.properties；
+          # 回写仓库的只有 build-number.txt，否则下次构建会把拼过的版本号再拼一遍
+          # （旧实现就是这样变成了 re.19.5.6.7.8… 无限增长）。
+          # 兜底：万一仓库里残留了 re20.3 这种带 patch 的写法，只取前面的 base。
+          base_name=$(printf '%s' "$base_name" | sed -E 's/(\.[0-9]+)+$//')
           current_build=$(tr -dc '0-9' < build-number.txt 2>/dev/null || true)
           current_build=${current_build:-0}
           next_build=$(( current_build + 1 ))
-          bump="${current_name}.${next_build}"
-          code=$(( current_code + next_build ))
+          bump="${base_name}.${next_build}"
+          code=$(( base_code + next_build ))
           printf '%s\n' "$next_build" > build-number.txt
           sed -i -E "s|^project\.app\.versionName=.*|project.app.versionName=\"${bump}\"|" gradle.properties
           sed -i -E "s|^project\.app\.versionCode=.*|project.app.versionCode=${code}|" gradle.properties
@@ -63,7 +68,7 @@ jobs:
           echo "APP_VERSION_CODE=${code}" >> "$GITHUB_ENV"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add build-number.txt gradle.properties
+          git add build-number.txt
           if ! git diff --cached --quiet; then
             git commit -m "chore: bump build number ${next_build} [skip ci]"
             git push origin master

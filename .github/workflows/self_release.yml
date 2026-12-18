@@ -7,7 +7,7 @@ on:
   push:
     tags:
       - 'v*'
-      - 're.*'
+      - 're*'
       - '[0-9]*'
   workflow_dispatch:
     inputs:
@@ -53,17 +53,31 @@ jobs:
           set -euo pipefail
           tag="${{ github.event.inputs.tag }}"
           [ -n "$tag" ] || tag="${GITHUB_REF_NAME}"
+          # 版本说明：仓库里放了 release-notes/<tag>.md 就用它当更新日志，否则回退到自动生成。
+          notes_file="release-notes/${tag}.md"
           # tag 被再次推送/force 更新时 release 可能已存在：更新资产而不是再 create 一次。
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" \
               "${RUNNER_TEMP}/C17NotifyReplace.apk" \
               "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
               --clobber
+            if [ -f "$notes_file" ]; then
+              gh release edit "$tag" --notes-file "$notes_file"
+            fi
           else
-            gh release create "$tag" \
-              "${RUNNER_TEMP}/C17NotifyReplace.apk" \
-              "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
-              --title "$tag" \
-              --generate-notes \
-              --target "$GITHUB_SHA"
+            if [ -f "$notes_file" ]; then
+              gh release create "$tag" \
+                "${RUNNER_TEMP}/C17NotifyReplace.apk" \
+                "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
+                --title "$tag" \
+                --notes-file "$notes_file" \
+                --target "$GITHUB_SHA"
+            else
+              gh release create "$tag" \
+                "${RUNNER_TEMP}/C17NotifyReplace.apk" \
+                "${RUNNER_TEMP}/C17NotifyReplace.apk.sha256" \
+                --title "$tag" \
+                --generate-notes \
+                --target "$GITHUB_SHA"
+            fi
           fi
