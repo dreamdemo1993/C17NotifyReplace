@@ -725,7 +725,7 @@ internal class NotificationPanelHooks(
     private inner class PublicIconGuard(
         private val icon: ImageView,
         private var row: Any?,
-        private val sbn: StatusBarNotification,
+        val sbn: StatusBarNotification,
         private var snapshot: RuntimeSnapshot,
         initial: Drawable?,
     ) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
