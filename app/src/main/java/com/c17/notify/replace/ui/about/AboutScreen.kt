@@ -234,7 +234,7 @@ private fun SettingsMainScreen(
                     CardItem("about") {
                         ArrowPreference(
                             title = stringResource(R.string.about_title),
-                            summary = "${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}",
+                            summary = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
                             onClick = onOpenAboutDetails,
                         )
                     },

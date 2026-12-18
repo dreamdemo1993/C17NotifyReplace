@@ -435,7 +435,7 @@ private fun StatusSection(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
+                            text = BuildConfig.VERSION_NAME,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

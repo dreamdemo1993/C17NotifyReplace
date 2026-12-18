@@ -295,7 +295,7 @@ private fun AboutContent(
                         scaleY = 1 - (p * 0.05f)
                     },
                 color = colorScheme.onSurfaceVariantSummary,
-                text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
             )
