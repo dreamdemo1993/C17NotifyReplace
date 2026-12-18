@@ -64,6 +64,9 @@ jobs:
             if [ -f "$notes_file" ]; then
               gh release edit "$tag" --notes-file "$notes_file"
             fi
+            # 删除旧 tag 再重推时 GitHub 会把对应 Release 变成 draft（不再算 Latest），
+            # 这里显式把它重新发布回正式版。
+            gh release edit "$tag" --draft=false
           else
             if [ -f "$notes_file" ]; then
               gh release create "$tag" \
