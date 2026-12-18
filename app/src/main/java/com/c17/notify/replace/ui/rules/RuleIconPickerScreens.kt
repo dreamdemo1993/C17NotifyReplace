@@ -45,10 +45,14 @@ import com.c17.notify.replace.diagnostics.OccurrencePolicy
 import com.c17.notify.replace.rules.IconAsset
 import com.c17.notify.replace.rules.IconRule
 import com.c17.notify.replace.rules.RuleDefinition
+import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
+import com.c17.notify.replace.ui.component.BackNavigationIcon
+import com.c17.notify.replace.ui.component.TopBarBackdropProvider
+import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
+import com.c17.notify.replace.ui.component.captureBackdrop
+import com.c17.notify.replace.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -57,13 +61,8 @@ import top.yukonga.miuix.kmp.basic.SearchBarDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -80,6 +79,7 @@ internal fun IconPickerScreen(
     var query by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val backdrop = rememberBlurBackdrop()
     val locale = ComposeLocale.current.platformLocale
     val keyword = query.trim().lowercase(locale)
     val visibleRules = remember(libraryRules, keyword, locale) {
@@ -98,37 +98,34 @@ internal fun IconPickerScreen(
         }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            TopAppBar(
-                title = stringResource(R.string.icon_picker_title),
-                largeTitle = targetAppName.ifBlank { targetPackageName },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-                actions = {
-                    if (canClear) {
-                        TextButton(
-                            text = stringResource(R.string.label_rule_clear_icon),
-                            onClick = onClear,
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+            TopBarBackdropProvider(backdrop) {
+                AdaptiveTopAppBar(
+                    title = stringResource(R.string.icon_picker_title),
+                    subtitle = targetAppName.ifBlank { targetPackageName },
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                    actions = {
+                        if (canClear) {
+                            TextButton(
+                                text = stringResource(R.string.label_rule_clear_icon),
+                                onClick = onClear,
+                            )
+                        }
+                    },
+                )
+            }
         },
     ) { paddingValues ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 88.dp),
             modifier = Modifier
                 .fillMaxSize()
+                .captureBackdrop(backdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -200,6 +197,7 @@ internal fun InstalledAppPickerScreen(
     var query by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val backdrop = rememberBlurBackdrop()
     val locale = ComposeLocale.current.platformLocale
     val keyword = query.trim().lowercase(locale)
     val visibleApps = remember(apps, keyword, locale) {
@@ -214,30 +212,27 @@ internal fun InstalledAppPickerScreen(
     }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            TopAppBar(
-                title = stringResource(R.string.unadapted_app_picker_title),
-                largeTitle = stringResource(R.string.unadapted_app_picker_title),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+            TopBarBackdropProvider(backdrop) {
+                AdaptiveTopAppBar(
+                    title = stringResource(R.string.unadapted_app_picker_title),
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                )
+            }
         },
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .captureBackdrop(backdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = paddingValues,
+            overscrollEffect = null,
         ) {
             item {
                 SearchBar(

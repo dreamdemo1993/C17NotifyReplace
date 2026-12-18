@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,22 +18,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.c17.notify.replace.R
 import com.c17.notify.replace.rules.IconRule
+import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
+import com.c17.notify.replace.ui.component.BackNavigationIcon
 import com.c17.notify.replace.ui.component.CardSegment
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.c17.notify.replace.ui.component.TopBarBackdropProvider
+import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
+import com.c17.notify.replace.ui.component.captureBackdrop
+import com.c17.notify.replace.ui.component.overScrollVertical
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
@@ -59,36 +57,35 @@ internal fun RuleDetailScreen(
     onBack: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val backdrop = rememberBlurBackdrop()
     val canChooseIcon = canEditConfig && rulesEnabled
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            TopAppBar(
-                title = stringResource(R.string.rule_detail_title),
-                largeTitle = rule.appName.ifBlank { rule.packageName },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
+            TopBarBackdropProvider(backdrop) {
+                AdaptiveTopAppBar(
+                    title = stringResource(R.string.rule_detail_title),
+                    subtitle = rule.appName.ifBlank { rule.packageName },
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                )
+            }
         },
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .captureBackdrop(backdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 top = paddingValues.calculateTopPadding(),
                 bottom = paddingValues.calculateBottomPadding() + 24.dp,
             ),
+            overscrollEffect = null,
         ) {
             item {
                 SmallTitle(text = stringResource(R.string.rule_detail_section_behavior))

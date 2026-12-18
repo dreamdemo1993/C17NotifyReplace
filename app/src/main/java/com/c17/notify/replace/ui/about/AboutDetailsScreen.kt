@@ -1,22 +1,18 @@
 package com.c17.notify.replace.ui.about
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -33,14 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import com.c17.notify.replace.update.UpdateChecker
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
@@ -51,43 +39,48 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.c17.notify.replace.BuildConfig
 import com.c17.notify.replace.R
 import com.c17.notify.replace.core.ModuleInfo
-import com.c17.notify.replace.ui.component.blur.BlurredBar
+import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
+import com.c17.notify.replace.ui.component.BackNavigationIcon
+import com.c17.notify.replace.ui.component.GlassDialogTextButton
+import com.c17.notify.replace.ui.component.TopBarBackdropProvider
+import com.c17.notify.replace.ui.component.captureBackdrop
+import com.c17.notify.replace.ui.component.overScrollVertical
 import com.c17.notify.replace.ui.component.blur.ColorBlendToken
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
 import com.c17.notify.replace.ui.component.blur.rememberBlurEnabled
 import com.c17.notify.replace.ui.component.effect.BgEffectBackground
 import com.c17.notify.replace.ui.theme.LocalAppDarkMode
+import com.c17.notify.replace.update.UpdateChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -97,7 +90,6 @@ fun AboutDetailsScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checkingUpdate by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -143,39 +135,30 @@ fun AboutDetailsScreen(
     }
 
     val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null && heroCollapsed
-    val barColor = if (heroCollapsed && !blurActive) colorScheme.surface else Color.Transparent
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
-                SmallTopAppBar(
+            // 只有头部收起后才给顶栏采样源，避免初始状态顶栏把自己的 blur 采样进去
+            TopBarBackdropProvider(if (heroCollapsed) backdrop else null) {
+                AdaptiveTopAppBar(
                     title = stringResource(R.string.about_title),
+                    expandable = false,
                     scrollBehavior = scrollBehavior,
-                    color = barColor,
-                    titleColor = colorScheme.onSurface.copy(alpha = titleAlpha),
-                    defaultWindowInsetsPadding = false,
-                    navigationIcon = {
-                        val layoutDirection = LocalLayoutDirection.current
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
-                                contentDescription = stringResource(R.string.common_back),
-                                tint = colorScheme.onSurface,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                                },
-                            )
-                        }
-                    },
+                    isContentScrolled = lazyListState.canScrollBackward,
+                    titleAlpha = { titleAlpha },
+                    backgroundAlpha = { if (heroCollapsed) 1f else 0f },
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
                 )
             }
         },
-        contentWindowInsets = WindowInsets.systemBars
-            .add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .captureBackdrop(backdrop),
+        ) {
             AboutContent(
                 innerPadding = innerPadding,
                 scrollBehavior = scrollBehavior,
@@ -190,6 +173,7 @@ fun AboutDetailsScreen(
 
     UpdateDialog(
         show = showUpdateDialog,
+        backdrop = backdrop,
         updateHasNew = updateHasNew,
         updateMessage = updateMessage,
         updateReleaseUrl = updateReleaseUrl,
@@ -322,13 +306,14 @@ private fun AboutContent(
             modifier = Modifier
                 .fillMaxSize()
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 top = scrollPadding.calculateTopPadding(),
                 start = scrollPadding.calculateStartPadding(layoutDirection),
                 end = scrollPadding.calculateEndPadding(layoutDirection),
             ),
+            overscrollEffect = null,
         ) {
             item(key = "logoSpacer") {
                 Box(
@@ -381,7 +366,10 @@ private fun AboutContent(
                                 onClick = onCheckUpdate,
                             )
                         }
-                        SmallTitle(text = stringResource(R.string.about_open_source))
+                        SmallTitle(
+                            text = stringResource(R.string.about_open_source),
+                            modifier = Modifier.semantics { heading() },
+                        )
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -420,7 +408,10 @@ private fun AboutContent(
                                 )
                             }
                         }
-                        SmallTitle(text = stringResource(R.string.about_thanks))
+                        SmallTitle(
+                            text = stringResource(R.string.about_thanks),
+                            modifier = Modifier.semantics { heading() },
+                        )
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -463,14 +454,16 @@ private fun AboutContent(
 @Composable
 private fun UpdateDialog(
     show: Boolean,
+    backdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop?,
     updateHasNew: Boolean,
     updateMessage: String,
     updateReleaseUrl: String,
     onDismiss: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    OverlayDialog(
+    GlassDialog(
         show = show,
+        backdrop = backdrop,
         title = stringResource(R.string.about_update_dialog_title),
         onDismissRequest = onDismiss,
     ) {
@@ -487,27 +480,27 @@ private fun UpdateDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                GlassDialogTextButton(
                     text = stringResource(R.string.about_update_ok),
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                GlassDialogTextButton(
                     text = stringResource(R.string.about_update_open),
                     onClick = {
                         onDismiss()
                         onOpenUrl(updateReleaseUrl)
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 )
             }
         } else {
-            TextButton(
+            GlassDialogTextButton(
                 text = stringResource(R.string.about_update_ok),
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
             )
         }
     }

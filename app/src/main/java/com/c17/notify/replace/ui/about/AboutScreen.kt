@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,9 +19,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.c17.notify.replace.BuildConfig
 import com.c17.notify.replace.R
+import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
 import com.c17.notify.replace.ui.component.CardItem
+import com.c17.notify.replace.ui.component.TopBarBackdropProvider
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
+import com.c17.notify.replace.ui.component.captureBackdrop
 import com.c17.notify.replace.ui.component.groupedCardItems
+import com.c17.notify.replace.ui.component.overScrollVertical
 import com.c17.notify.replace.ui.home.HomeScreenState
 import com.c17.notify.replace.ui.settings.HostAvatarSection
 import com.c17.notify.replace.ui.settings.ModuleSettingsSection
@@ -31,8 +33,6 @@ import com.c17.notify.replace.ui.theme.ThemeConfig
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
@@ -41,7 +41,6 @@ import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private sealed interface SettingsRoute : NavKey {
@@ -79,7 +78,10 @@ fun AboutScreen(
         backStack = backStack,
         modifier = Modifier.fillMaxSize(),
         onBack = { backStack.removeLastOrNull() },
-        effects = NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius()),
+        effects = NavDisplayEffects(
+            cornerClipRadius = rememberNavSystemCornerRadius(),
+            backdropColor = MiuixTheme.colorScheme.surface,
+        ),
     ) {
         entry<SettingsRoute.Main> {
             SettingsMainScreen(
@@ -135,25 +137,29 @@ private fun SettingsMainScreen(
     val backdrop = rememberBlurBackdrop()
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            GlassTopAppBar(
-                title = stringResource(R.string.tab_settings),
-                backdrop = backdrop,
-                scrollBehavior = scrollBehavior,
-            )
+            TopBarBackdropProvider(backdrop) {
+                AdaptiveTopAppBar(
+                    title = stringResource(R.string.tab_settings),
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .captureBackdrop(backdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding(),
                 bottom = maxOf(bottomPadding, innerPadding.calculateBottomPadding()),
             ),
+            overscrollEffect = null,
         ) {
             item { SmallTitle(text = stringResource(R.string.section_feature_settings)) }
             groupedCardItems(

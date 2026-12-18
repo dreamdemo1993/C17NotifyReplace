@@ -1,6 +1,8 @@
 package com.c17.notify.replace.ui.main
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -15,12 +17,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.c17.notify.replace.R
+import com.c17.notify.replace.ui.component.PageBackdropBox
 import com.c17.notify.replace.ui.component.blur.BlurredBar
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
+import com.c17.notify.replace.ui.component.captureBackdrop
+import com.c17.notify.replace.ui.component.glass.GlassIcons
 import com.c17.notify.replace.ui.liquid.IosLiquidGlassNavigationBar
 import com.c17.notify.replace.ui.theme.BottomBarMode
 import com.c17.notify.replace.ui.theme.FloatingBottomBarStyle
@@ -32,15 +38,8 @@ import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
-import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.Settings
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class MainTab(
@@ -52,16 +51,13 @@ enum class MainTab(
     Settings(2, R.string.tab_settings),
     ;
 
-    val symbol: VariableSymbol
-        get() = when (this) {
-            Home -> MiuixIcons.Symbol.HomeScreen
-            Rules -> MiuixIcons.Symbol.ListView
-            Settings -> MiuixIcons.Symbol.Settings
-        }
-
-    /** Materialized vector for APIs that require an ImageVector (NavigationBar / GlassNavigationBar). */
+    /** Glass 图标集（与 Flyna 0.2.0 底部导航一致）。 */
     val icon: ImageVector
-        get() = symbol.toImageVector()
+        get() = when (this) {
+            Home -> GlassIcons.HomeFill
+            Rules -> GlassIcons.ListView
+            Settings -> GlassIcons.SettingsFill
+        }
 
     companion object {
         val all = arrayOf(Home, Rules, Settings)
@@ -129,71 +125,79 @@ fun MainShell(
         predictiveBackToHomeEnabled = themeConfig.predictiveBackToHomeEnabled,
     )
 
+    // 根 Scaffold 透明且位于 PageBackdropBox 之外，承担全屏弹层宿主并避免自采样。
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            if (!hideBottomBar) {
-                if (themeConfig.floatingBottomBar) {
-                    if (themeConfig.floatingBottomBarStyle == FloatingBottomBarStyle.IosLike) {
-                        IosLiquidGlassNavigationBar(
-                            items = navigationItems,
-                            selectedIndex = mainPagerState.selectedPage.coerceIn(0, tabs.lastIndex),
-                            onItemClick = mainPagerState::animateToPage,
-                            backdrop = bottomBarBackdrop,
-                            isBlurActive = bottomBarBlurActive,
-                            showLabels = showBottomBarLabels,
-                        )
-                    } else {
-                        val glassItems = tabs.map { tab ->
-                            GlassNavigationItem(
-                                icon = tab.icon,
-                                label = if (showBottomBarLabels) stringResource(tab.labelRes) else null,
-                                contentDescription = stringResource(tab.labelRes),
-                            )
-                        }
-                        GlassNavigationBar(
-                            items = glassItems,
-                            selectedIndex = mainPagerState.selectedPage.coerceIn(0, tabs.lastIndex),
-                            onSelect = { mainPagerState.animateToPage(it) },
-                            backdrop = bottomBarBackdrop,
-                        )
-                    }
-                } else {
-                    BlurredBar(backdrop = bottomBarBackdrop, blurActive = bottomBarBlurActive) {
-                        NavigationBar(
-                            color = barColor,
-                            mode = bottomBarDisplayMode,
-                        ) {
-                            navigationItems.forEachIndexed { index, item ->
-                                NavigationBarItem(
-                                    selected = mainPagerState.selectedPage == index,
-                                    onClick = { mainPagerState.animateToPage(index) },
-                                    icon = item.icon,
-                                    label = item.label,
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { _ ->
+        PageBackdropBox(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                popupHost = {},
+                bottomBar = {
+                    if (!hideBottomBar) {
+                        if (themeConfig.floatingBottomBar) {
+                            if (themeConfig.floatingBottomBarStyle == FloatingBottomBarStyle.IosLike) {
+                                IosLiquidGlassNavigationBar(
+                                    items = navigationItems,
+                                    selectedIndex = mainPagerState.selectedPage.coerceIn(0, tabs.lastIndex),
+                                    onItemClick = mainPagerState::animateToPage,
+                                    backdrop = bottomBarBackdrop,
+                                    isBlurActive = bottomBarBlurActive,
+                                    showLabels = showBottomBarLabels,
+                                    modifier = Modifier.padding(horizontal = 24.dp),
                                 )
+                            } else {
+                                val glassItems = tabs.map { tab ->
+                                    GlassNavigationItem(
+                                        icon = tab.icon,
+                                        label = if (showBottomBarLabels) stringResource(tab.labelRes) else null,
+                                        contentDescription = stringResource(tab.labelRes),
+                                    )
+                                }
+                                GlassNavigationBar(
+                                    items = glassItems,
+                                    selectedIndex = mainPagerState.selectedPage.coerceIn(0, tabs.lastIndex),
+                                    onSelect = { mainPagerState.animateToPage(it) },
+                                    backdrop = bottomBarBackdrop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp),
+                                )
+                            }
+                        } else {
+                            BlurredBar(backdrop = bottomBarBackdrop, blurActive = bottomBarBlurActive) {
+                                NavigationBar(
+                                    color = barColor,
+                                    mode = bottomBarDisplayMode,
+                                ) {
+                                    navigationItems.forEachIndexed { index, item ->
+                                        NavigationBarItem(
+                                            selected = mainPagerState.selectedPage == index,
+                                            onClick = { mainPagerState.animateToPage(index) },
+                                            icon = item.icon,
+                                            label = item.label,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+            ) { padding ->
+                HorizontalPager(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .captureBackdrop(bottomBarBackdrop),
+                    state = pagerState,
+                    userScrollEnabled = currentTabIsRootNavigation,
+                    beyondViewportPageCount = 2,
+                ) { index ->
+                    slots[index].content(padding.calculateBottomPadding())
                 }
             }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        HorizontalPager(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (bottomBarBackdrop != null) {
-                        Modifier.layerBackdrop(bottomBarBackdrop)
-                    } else {
-                        Modifier
-                    },
-                ),
-            state = pagerState,
-            userScrollEnabled = currentTabIsRootNavigation,
-            beyondViewportPageCount = 2,
-        ) { index ->
-            slots[index].content(padding.calculateBottomPadding())
         }
     }
 }

@@ -30,54 +30,63 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.c17.notify.replace.R
 import com.c17.notify.replace.ui.component.AdaptiveTopAppBar
+import com.c17.notify.replace.ui.component.BackNavigationIcon
 import com.c17.notify.replace.ui.component.CardItem
-import com.c17.notify.replace.ui.component.blur.BlurredBar
+import com.c17.notify.replace.ui.component.GlassDialogTextButton
+import com.c17.notify.replace.ui.component.LocalPageBackdrop
+import com.c17.notify.replace.ui.component.TopBarBackdropProvider
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
+import com.c17.notify.replace.ui.component.captureBackdrop
 import com.c17.notify.replace.ui.component.groupedCardItems
-import com.c17.notify.replace.ui.theme.applyPredictiveBackCallbackEnabled
+import com.c17.notify.replace.ui.component.overScrollVertical
 import com.c17.notify.replace.ui.theme.BottomBarMode
 import com.c17.notify.replace.ui.theme.FloatingBottomBarStyle
 import com.c17.notify.replace.ui.theme.MaxDensityScale
 import com.c17.notify.replace.ui.theme.MinDensityScale
 import com.c17.notify.replace.ui.theme.ThemeAccentColor
-import com.c17.notify.replace.ui.theme.ThemeColorModes
 import com.c17.notify.replace.ui.theme.ThemeConfig
 import com.c17.notify.replace.ui.theme.ThemePaletteStyles
+import com.c17.notify.replace.ui.theme.applyPredictiveBackCallbackEnabled
 import com.c17.notify.replace.ui.theme.label
 import com.c17.notify.replace.ui.theme.normalizeDensityScale
-import com.c17.notify.replace.ui.theme.themeColorModeLabel
 import com.c17.notify.replace.ui.theme.writeThemeConfig
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
+
+/** 主题模式三选一：浅色 / 深色 / 跟随系统。 */
+private val ThemeModeChoices = listOf(
+    1 to R.string.settings_theme_light,
+    2 to R.string.settings_theme_dark,
+    0 to R.string.settings_theme_system,
+)
 
 @Composable
 fun ThemeSettingsScreen(
@@ -88,6 +97,8 @@ fun ThemeSettingsScreen(
     onBack: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    val backdrop = rememberBlurBackdrop()
+    val pageBackdrop = LocalPageBackdrop.current
     var isPredictiveBackEnabled by remember(themeConfig.predictiveBackToHomeEnabled) {
         mutableStateOf(themeConfig.predictiveBackToHomeEnabled)
     }
@@ -119,7 +130,6 @@ fun ThemeSettingsScreen(
         showDensityScaleDialog = true
     }
 
-    val themeItems = ThemeColorModes.map { mode -> themeColorModeLabel(mode) }
     val paletteStyles = ThemePaletteStyles
     val paletteItems = paletteStyles.map { style -> style.label() }
     val selectedPaletteIndex = paletteStyles.indexOf(themeConfig.paletteStyle).coerceAtLeast(0)
@@ -135,26 +145,15 @@ fun ThemeSettingsScreen(
     val selectedBottomBarModeIndex = bottomBarModes.indexOf(themeConfig.bottomBarMode).coerceAtLeast(0)
     val isBlurSupported = isRuntimeShaderSupported()
 
-    val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null
-    val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
-
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        popupHost = {},
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
+            TopBarBackdropProvider(backdrop) {
                 AdaptiveTopAppBar(
                     title = stringResource(R.string.settings_theme_title),
-                    color = barColor,
                     scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
-                                contentDescription = stringResource(R.string.common_back),
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                    },
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
                 )
             }
         },
@@ -162,27 +161,32 @@ fun ThemeSettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .captureBackdrop(backdrop)
                 .scrollEndHaptic()
-                .overScrollVertical()
+                .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding(),
+            ),
+            overscrollEffect = null,
         ) {
-            item { SmallTitle(text = stringResource(R.string.settings_theme_group_color)) }
+            item(key = "theme_mode") {
+                ThemeModeRow(
+                    selectedMode = themeConfig.colorMode,
+                    onSelect = { mode -> updateTheme(themeConfig.copy(colorMode = mode)) },
+                )
+            }
+
+            item(key = "theme_color_title") {
+                SmallTitle(
+                    text = stringResource(R.string.settings_theme_group_color),
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             groupedCardItems(
                 keyPrefix = "theme_color",
                 items = listOf(
-                    CardItem("mode") {
-                        OverlayDropdownPreference(
-                            title = stringResource(R.string.settings_theme_mode),
-                            summary = themeItems.getOrElse(themeConfig.colorMode) { themeItems.first() },
-                            items = themeItems,
-                            selectedIndex = themeConfig.colorMode,
-                            onSelectedIndexChange = { index ->
-                                updateTheme(themeConfig.copy(colorMode = index))
-                            },
-                        )
-                    },
                     CardItem("monet") {
                         SwitchPreference(
                             title = stringResource(R.string.settings_theme_monet),
@@ -198,18 +202,18 @@ fun ThemeSettingsScreen(
                             exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                         ) {
                             Column {
-                                OverlayDropdownPreference(
+                                GlassDropdownPreference(
                                     title = stringResource(R.string.settings_theme_palette_style),
-                                    summary = paletteItems.getOrElse(selectedPaletteIndex) { paletteItems.first() },
+                                    backdrop = pageBackdrop,
                                     items = paletteItems,
                                     selectedIndex = selectedPaletteIndex,
                                     onSelectedIndexChange = { index ->
                                         updateTheme(themeConfig.copy(paletteStyle = paletteStyles[index]))
                                     },
                                 )
-                                OverlayDropdownPreference(
+                                GlassDropdownPreference(
                                     title = stringResource(R.string.settings_theme_accent_title),
-                                    summary = accentItems.getOrElse(selectedAccentIndex) { accentItems.first() },
+                                    backdrop = pageBackdrop,
                                     items = accentItems,
                                     selectedIndex = selectedAccentIndex,
                                     onSelectedIndexChange = { index ->
@@ -230,76 +234,92 @@ fun ThemeSettingsScreen(
                 ),
             )
 
-            item { SmallTitle(text = stringResource(R.string.settings_theme_group_interface)) }
+            item(key = "theme_interface_title") {
+                SmallTitle(
+                    text = stringResource(R.string.settings_theme_group_interface),
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             groupedCardItems(
                 keyPrefix = "theme_interface",
                 items = buildList {
-                    add(CardItem("blur") {
-                        SwitchPreference(
-                            title = stringResource(R.string.settings_theme_blur),
-                            summary = stringResource(R.string.settings_theme_blur_summary),
-                            checked = themeConfig.blurEnabled && isBlurSupported,
-                            onCheckedChange = { checked ->
-                                updateTheme(themeConfig.copy(blurEnabled = checked))
-                            },
-                            enabled = isBlurSupported,
-                        )
-                    })
-                    if (onPredictiveBackChange != null) {
-                        add(CardItem("predictiveBack") {
+                    add(
+                        CardItem("blur") {
                             SwitchPreference(
-                                title = stringResource(R.string.settings_predictive_back),
-                                summary = stringResource(R.string.settings_predictive_back_summary),
-                                checked = isPredictiveBackEnabled,
+                                title = stringResource(R.string.settings_theme_blur),
+                                summary = stringResource(R.string.settings_theme_blur_summary),
+                                checked = themeConfig.blurEnabled && isBlurSupported,
                                 onCheckedChange = { checked ->
-                                    isPredictiveBackEnabled = checked
-                                    updateTheme(themeConfig.copy(predictiveBackToHomeEnabled = checked))
-                                    applyPredictiveBackCallbackEnabled(context, checked)
-                                    onPredictiveBackChange?.invoke(checked)
+                                    updateTheme(themeConfig.copy(blurEnabled = checked))
                                 },
+                                enabled = isBlurSupported,
                             )
-                        })
-                    }
-                    add(CardItem("densityScale") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_theme_density_scale),
-                            summary = stringResource(R.string.settings_theme_density_scale_summary),
-                            endActions = {
-                                Text(
-                                    text = formatDensityScalePercent(densityScaleDraft),
-                                    fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        },
+                    )
+                    if (onPredictiveBackChange != null) {
+                        add(
+                            CardItem("predictiveBack") {
+                                SwitchPreference(
+                                    title = stringResource(R.string.settings_predictive_back),
+                                    summary = stringResource(R.string.settings_predictive_back_summary),
+                                    checked = isPredictiveBackEnabled,
+                                    onCheckedChange = { checked ->
+                                        isPredictiveBackEnabled = checked
+                                        updateTheme(themeConfig.copy(predictiveBackToHomeEnabled = checked))
+                                        applyPredictiveBackCallbackEnabled(context, checked)
+                                        onPredictiveBackChange.invoke(checked)
+                                    },
                                 )
                             },
-                            bottomAction = {
-                                Slider(
-                                    value = densityScaleDraft.coerceIn(
-                                        MinDensityScale * 100f,
-                                        MaxDensityScale * 100f,
-                                    ),
-                                    onValueChange = { value ->
-                                        densityScaleDraft = value
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    valueRange = (MinDensityScale * 100f)..(MaxDensityScale * 100f),
-                                    onValueChangeFinished = {
-                                        updateDensityScale(densityScaleDraft)
-                                    },
-                                    showKeyPoints = true,
-                                    keyPoints = listOf(80f, 90f, 100f, 110f),
-                                    // magnetThreshold 是 range 占比：0.01 = 1%，仅在关键点附近轻微吸附
-                                    magnetThreshold = 0.01f,
-                                    hapticEffect = SliderDefaults.SliderHapticEffect.Step,
-                                )
-                            },
-                            onClick = ::openDensityScaleDialog,
-                            holdDownState = showDensityScaleDialog,
                         )
-                    })
+                    }
+                    add(
+                        CardItem("densityScale") {
+                            ArrowPreference(
+                                title = stringResource(R.string.settings_theme_density_scale),
+                                summary = stringResource(R.string.settings_theme_density_scale_summary),
+                                endActions = {
+                                    Text(
+                                        text = formatDensityScalePercent(densityScaleDraft),
+                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                },
+                                bottomAction = {
+                                    Slider(
+                                        value = densityScaleDraft.coerceIn(
+                                            MinDensityScale * 100f,
+                                            MaxDensityScale * 100f,
+                                        ),
+                                        onValueChange = { value ->
+                                            densityScaleDraft = value
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        valueRange = (MinDensityScale * 100f)..(MaxDensityScale * 100f),
+                                        onValueChangeFinished = {
+                                            updateDensityScale(densityScaleDraft)
+                                        },
+                                        showKeyPoints = true,
+                                        keyPoints = listOf(80f, 90f, 100f, 110f),
+                                        // magnetThreshold 是 range 占比：0.01 = 1%，仅在关键点附近轻微吸附
+                                        magnetThreshold = 0.01f,
+                                        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                                    )
+                                },
+                                onClick = ::openDensityScaleDialog,
+                                holdDownState = showDensityScaleDialog,
+                            )
+                        },
+                    )
                 },
             )
 
-            item { SmallTitle(text = stringResource(R.string.settings_theme_group_navigation)) }
+            item(key = "theme_navigation_title") {
+                SmallTitle(
+                    text = stringResource(R.string.settings_theme_group_navigation),
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             groupedCardItems(
                 keyPrefix = "theme_navigation",
                 items = listOf(
@@ -317,11 +337,9 @@ fun ThemeSettingsScreen(
                             enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                             exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                         ) {
-                            OverlayDropdownPreference(
+                            GlassDropdownPreference(
                                 title = stringResource(R.string.settings_theme_floating_bottom_bar_style),
-                                summary = floatingBottomBarStyleItems.getOrElse(
-                                    selectedFloatingBottomBarStyleIndex,
-                                ) { floatingBottomBarStyleItems.first() },
+                                backdrop = pageBackdrop,
                                 items = floatingBottomBarStyleItems,
                                 selectedIndex = selectedFloatingBottomBarStyleIndex,
                                 onSelectedIndexChange = { index ->
@@ -335,32 +353,26 @@ fun ThemeSettingsScreen(
                         }
                     },
                     CardItem("mode") {
-                        OverlayDropdownPreference(
+                        GlassDropdownPreference(
                             title = stringResource(R.string.settings_theme_bottom_bar_mode),
-                            summary = bottomBarModeItems.getOrElse(
-                                selectedBottomBarModeIndex,
-                            ) { bottomBarModeItems.first() },
+                            backdrop = pageBackdrop,
                             items = bottomBarModeItems,
                             selectedIndex = selectedBottomBarModeIndex,
                             onSelectedIndexChange = { index ->
-                                updateTheme(
-                                    themeConfig.copy(
-                                        bottomBarMode = bottomBarModes[index],
-                                    ),
-                                )
+                                updateTheme(themeConfig.copy(bottomBarMode = bottomBarModes[index]))
                             },
                         )
                     },
                 ),
             )
-            item {
+
+            item(key = "theme_bottom_spacer") {
                 Spacer(
                     Modifier
                         .height(24.dp)
-                        .navigationBarsPadding()
+                        .navigationBarsPadding(),
                 )
             }
-
         }
     }
 
@@ -377,6 +389,52 @@ fun ThemeSettingsScreen(
 }
 
 @Composable
+private fun ThemeModeRow(
+    selectedMode: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(top = 12.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ThemeModeChoices.forEach { (mode, labelRes) ->
+            val selected = selectedMode == mode
+            Card(
+                modifier = Modifier.weight(1f),
+                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
+                colors = CardDefaults.defaultColors(
+                    color = if (selected) {
+                        MiuixTheme.colorScheme.primaryContainer
+                    } else {
+                        MiuixTheme.colorScheme.surfaceContainer
+                    },
+                    contentColor = if (selected) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                ),
+                onClick = { if (!selected) onSelect(mode) },
+                showIndication = !selected,
+                pressFeedbackType = if (selected) PressFeedbackType.None else PressFeedbackType.Sink,
+            ) {
+                Text(
+                    text = stringResource(labelRes),
+                    modifier = Modifier.fillMaxWidth(),
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DensityScaleDialog(
     show: Boolean,
     textState: TextFieldState,
@@ -384,8 +442,9 @@ private fun DensityScaleDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
         show = show,
+        backdrop = LocalPageBackdrop.current,
         title = stringResource(R.string.settings_theme_density_scale),
         summary = stringResource(R.string.settings_theme_density_scale_summary),
         onDismissRequest = onDismiss,
@@ -408,15 +467,15 @@ private fun DensityScaleDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TextButton(
+            GlassDialogTextButton(
                 text = stringResource(R.string.common_cancel),
                 modifier = Modifier.weight(1f),
                 onClick = onDismiss,
             )
-            TextButton(
+            GlassDialogTextButton(
                 text = stringResource(R.string.common_confirm),
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                role = GlassDialogButtonRole.Primary,
                 onClick = {
                     // 空输入/非法输入回退当前值，确认后总是关闭，不做静默 no-op
                     val percent = textState.text.toString().toIntOrNull()?.toFloat() ?: currentPercent()
@@ -433,4 +492,3 @@ private val DigitsOnlyTransformation = InputTransformation {
 }
 
 private fun formatDensityScalePercent(value: Float): String = "${value.roundToInt()}%"
-
