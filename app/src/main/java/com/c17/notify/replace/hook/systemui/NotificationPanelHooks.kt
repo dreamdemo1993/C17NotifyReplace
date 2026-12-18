@@ -1,6 +1,7 @@
 package com.c17.notify.replace.hook.systemui
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PorterDuff
@@ -2432,14 +2433,19 @@ internal class NotificationPanelHooks(
                 if (target == PanelIconTarget.Header &&
                     snapshot.resolver.shouldKeepNativePanelAvatar(sbn)
                 ) {
-                    // A row that already settled on the themed icon keeps it for the life of that
-                    // row. The same sender posting a second message updates this very notification
-                    // in place and may attach the sender photo; flipping the row from the themed
-                    // icon to 「头像 + 角标」 half-way through is the glitch users reported. Either
-                    // the themed icon or the avatar, decided once — never one after the other.
-                    if (themedHeaderRows[icon] == sbn.key) {
-                        holdSettledThemedHeader(icon, row, sbn, snapshot)
-                        return
+                    // A row that settled on the themed icon keeps it while the notification is
+                    // still within the hold window: a sender posting two messages almost together
+                    // re-posts the same key inside that window, and flipping the row to
+                    // 「头像 + 角标」 mid-display is the 「主题图标短暂切换到原生」 glitch. Only an
+                    // update *after* the window is a separate pop; if it carries the sender photo
+                    // the row falls through to the host avatar below.
+                    if (themedHeaderRows[icon]?.key == sbn.key) {
+                        if (themedHoldWindowPassedForAvatar(icon, sbn)) {
+                            releaseThemedHold(icon, sbn)
+                        } else {
+                            holdSettledThemedHeader(icon, row, sbn, snapshot)
+                            return
+                        }
                     }
                     // The host owns the whole personal-message row: sender lookup, avatar cache,
                     // mask, asynchronous rebind and late photo. A guard left by an older bind must
@@ -2456,8 +2462,8 @@ internal class NotificationPanelHooks(
                     // green glyph in the screenshot). The host has never been observed composing
                     // such a row. So only a notification that actually carries artwork yields;
                     // everything else falls through to the ordinary branch below, which paints the
-                    // themed icon at once and keeps it for this row's life (no later flip to an
-                    // avatar, see [holdSettledThemedHeader]).
+                    // themed icon at once and holds it for [THEMED_HOLD_WINDOW_MILLIS] (see
+                    // [holdSettledThemedHeader]); a later pop carrying the photo yields to the host.
                     val hostAvatar = HostAvatarPresence.evaluate(icon.context, sbn)
                     if (hostAvatar.renderable) {
                         headerPlaceholderGuards.remove(icon)?.stop()
@@ -2528,12 +2534,16 @@ internal class NotificationPanelHooks(
                 // wrong outline (「头像形状切割的很奇怪」, 「连带角标都被裁剪了」).
                 if (target == PanelIconTarget.Header) {
                     // Same rule as the personal-message branch above: a row that was already given
-                    // the themed icon keeps it, whatever the updated notification now carries. The
-                    // guard bound to the earlier bind survives the rebind, so repainting the themed
-                    // icon and re-arming under the latest notification is what holds the decision.
-                    if (themedHeaderRows[icon] == sbn.key) {
-                        holdSettledThemedHeader(icon, row, sbn, snapshot)
-                        return
+                    // the themed icon keeps it inside the hold window, whatever the updated
+                    // notification now carries; after the window a notification with a photo is a
+                    // new pop and goes back to the host avatar.
+                    if (themedHeaderRows[icon]?.key == sbn.key) {
+                        if (themedHoldWindowPassedForAvatar(icon, sbn)) {
+                            releaseThemedHold(icon, sbn)
+                        } else {
+                            holdSettledThemedHeader(icon, row, sbn, snapshot)
+                            return
+                        }
                     }
                     // The row never showed the module's themed icon, so the host still owns the
                     // slot: once it composes a picture the guard (if any) is dropped and the avatar
@@ -2555,21 +2565,16 @@ internal class NotificationPanelHooks(
                     // while the screenshot at 15:00:44 still shows the green WeChat icon; the avatar
                     // only arrived at 15:01:47 when the app finally re-posted with the photo.
                     //
-                    // So the themed icon goes in now and the guard holds it for the rest of this
-                    // row's life: the decision is either the themed icon or the avatar, never one
-                    // after the other. There is no timed re-check that hands the row back later —
-                    // that only produced a themed icon that turned into an avatar seconds later.
-                    //
-                    // A *provisional* verdict ("maybe no photo yet") is exactly the first message
-                    // of a conversation: WeChat posts the text first and attaches the sender photo
-                    // seconds later. Painting the themed icon here immediately (what this used to
-                    // do) meant the row was always occupied by the module before the photo arrived,
-                    // and the re-post only yielded without anything re-running the host's bind
-                    // composition. So provisional rows get the short observation window of
-                    // [guardHeaderIfHostSkipsAvatar] instead: it demotes at
-                    // [PROVISIONAL_DEMOTE_AFTER_MILLIS] when no photo shows up, and composes /
-                    // yields as soon as one does.
-                    if (!verdict.renderable && !verdict.provisional) {
+                    // So the themed icon goes in now and the guard holds it: no timed re-check and
+                    // no observation ladder before it. A provisional verdict ("maybe no photo yet")
+                    // — the first message of a conversation, posted without a large icon — took
+                    // that ladder before, and the 1.6 s it spent on the bare host glyph was itself
+                    // the 「看到了从原生图标转成主题图标的过程」 report: the row drew the host's
+                    // native icon first and was painted over only on the second pass. The row is
+                    // themed at bind instead, before its first draw, and afterwards the hold window
+                    // ([themedHeaderRows]) decides: a second message popped almost together keeps
+                    // the themed icon, a later one carrying the sender photo flips to 「头像 + 角标」.
+                    if (!verdict.renderable) {
                         // The host can compose between the post and this bind (its contact-store
                         // pass is asynchronous). A composition already in the slot is the avatar
                         // the user wants; painting over it would lose it until the next re-post.
@@ -3007,32 +3012,88 @@ internal class NotificationPanelHooks(
     private val headerPlaceholderGuards = java.util.WeakHashMap<ImageView, HeaderPlaceholderGuard>()
 
     /**
-     * The notification key each header slot was deliberately settled on the themed icon for.
-     *
-     * A row's choice between 「主题图标」 and 「头像 + 角标」 is made once, on the first bind that
-     * decides it, and holds for the life of that row:
-     * - a row whose notification carries avatar artwork at bind yields to the host and never enters
-     *   this map, so it shows the avatar from the start;
-     * - a row that gets the themed icon enters it (through the guard that holds the slot) and keeps
-     *   the themed icon even when a later update of the same notification attaches the sender photo
-     *   — a sender posting a second message updates the same row in place, and flipping the icon
-     *   mid-display was the reported glitch.
-     *
-     * Removed when the guard stops (row reused for another notification, detached, or yielded),
-     * so a row that is bound anew decides afresh.
+     * A row's decision to show the themed icon: which notification, since when, and what text it
+     * showed at that moment (so a later re-post can be told apart from the same message attaching
+     * its photo late).
      */
-    private val themedHeaderRows = java.util.WeakHashMap<ImageView, String>()
+    private class ThemedHeaderHold(val key: String, val settledAt: Long, val content: String?)
+
+    /** Title + body of a notification; changes when a new message replaces the previous one. */
+    private fun notificationContentSignature(sbn: StatusBarNotification): String? {
+        val extras = sbn.notification?.extras ?: return null
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        return title + '\u0000' + text
+    }
 
     /**
-     * Re-asserts the themed icon on a header row that already settled on it.
+     * The notification key each header slot was deliberately settled on the themed icon for, and
+     * the moment that decision was made.
      *
-     * Called when the same notification is bound again for a row in [themedHeaderRows]: WeChat (or
-     * any sender) updates its conversation notification in place for a second message and may
-     * attach the sender photo at the same time. The rule is 「要嘛给主题图标 要嘛给头像」 decided
-     * once per row — this row already shows the themed icon, so it keeps it instead of flipping to
-     * 「头像 + 角标」 half-way through. ColorOS repaints the slot from its own cache whenever the
-     * entry updates, so the write and the guard are refreshed together under the latest
-     * notification.
+     * A row whose notification carries avatar artwork at bind yields to the host and never enters
+     * this map, so it shows the avatar from the start. A row that gets the themed icon enters it
+     * (through the guard that holds the slot) and keeps the themed icon for [THEMED_HOLD_WINDOW_MILLIS]:
+     * a sender posting two messages almost together re-posts the same key within that window and
+     * the two pops are effectively one, so flipping the picture mid-display is the 「主题图标短暂切换
+     * 到原生」 glitch users reported.
+     *
+     * A later update *after* that window is a separate pop: when it carries the sender photo the
+     * row hands the slot back to the host's 「头像 + 角标」 instead of staying on the themed icon
+     * (see [themedHoldWindowPassedForAvatar]).
+     *
+     * Removed when the guard stops without being replaced (row reused for another notification,
+     * detached, or yielded) or when the hold is released to the host avatar.
+     */
+    private val themedHeaderRows = java.util.WeakHashMap<ImageView, ThemedHeaderHold>()
+
+    /**
+     * Whether a row settled on the themed icon should now give the slot back to the host avatar.
+     *
+     * Only a *new pop* counts, which needs both:
+     * - more than [THEMED_HOLD_WINDOW_MILLIS] since the themed icon appeared (two messages sent
+     *   back to back re-post inside that window and stay themed, so the picture never flashes from
+     *   one to the other);
+     * - different title/body than the message the row settled on: WeChat also re-posts the same
+     *   message when it attaches the sender photo late, and that is not a new pop;
+     * - avatar artwork in the updated notification — then the host composes 「头像 + 角标」 and the
+     *   row shows it.
+     */
+    private fun themedHoldWindowPassedForAvatar(icon: ImageView, sbn: StatusBarNotification): Boolean {
+        val held = themedHeaderRows[icon] ?: return false
+        if (held.key != sbn.key) return false
+        if (SystemClock.elapsedRealtime() - held.settledAt < THEMED_HOLD_WINDOW_MILLIS) return false
+        val signature = notificationContentSignature(sbn)
+        if (signature != null && held.content != null && signature == held.content) return false
+        return HostAvatarPresence.evaluate(icon.context, sbn).renderable
+    }
+
+    /**
+     * Drops the themed-icon hold so the ordinary personal-message path can hand the row to the
+     * host. Called only from [themedHoldWindowPassedForAvatar] returning true: the notification
+     * was updated after the hold window and now carries the sender photo.
+     */
+    private fun releaseThemedHold(icon: ImageView, sbn: StatusBarNotification) {
+        headerPlaceholderGuards.remove(icon)?.stop()
+        themedHeaderRows.remove(icon)
+        diagnostics.report(
+            level = DiagnosticLevel.Debug,
+            event = DiagnosticEvent.HostAvatarYield,
+            message = "角标诊断：${sbn.packageName} 主题图标保持窗已过，这一条带头像，" +
+                "交还宿主显示头像+角标",
+            attributes = mapOf("package" to sbn.packageName, "key" to sbn.key),
+            occurrence = OccurrencePolicy.Once("panel:themed_release:${sbn.key}"),
+        )
+    }
+
+    /**
+     * Re-asserts the themed icon on a header row that is still inside its hold window.
+     *
+     * Called when the same notification is bound again for a row in [themedHeaderRows] before
+     * [THEMED_HOLD_WINDOW_MILLIS] has passed: a sender posting two messages almost together
+     * re-posts the same key right away, and flipping the row to 「头像 + 角标」 mid-display is the
+     * 「主题图标短暂切换到原生」 glitch. The themed icon stays and the guard is refreshed under the
+     * latest notification. After the window a notification that carries the sender photo is a new
+     * pop and goes back to the host avatar ([themedHoldWindowPassedForAvatar]).
      */
     private fun holdSettledThemedHeader(
         icon: ImageView,
@@ -3047,8 +3108,12 @@ internal class NotificationPanelHooks(
             ignoreHostAvatar = true,
         )
         val previous = icon.drawable
-        // Already showing the themed icon under a live guard: nothing to re-write or re-arm.
-        if (plan != null && previous === plan.drawable && headerPlaceholderGuards[icon] != null) return
+        // Already showing the module's themed icon under a live guard: nothing to re-write or
+        // re-arm. The claim's identity check is what tells this apart from a host repaint.
+        val alreadyThemed = plan != null && previous != null &&
+            headerIconClaims.isCurrentClaim(icon, sbn.key, previous) &&
+            headerPlaceholderGuards[icon] != null
+        if (alreadyThemed) return
         if (plan != null && previous !== plan.drawable) {
             icon.applyRenderPlan(plan, PanelIconTarget.Header)
             icon.drawable?.let { written -> headerIconClaims.claim(icon, sbn.key, written) }
@@ -3081,11 +3146,11 @@ internal class NotificationPanelHooks(
      * guard only runs when the bind itself could not produce a plan — the theme engine was still
      * cold and the resolver returned nothing. It watches the slot and puts the theme icon over the
      * app-icon placeholder the host painted in the meantime, forcing redraws until the engine is
-     * warm. A guard installed here holds the themed icon for the life of the row
-     * ([HeaderPlaceholderGuard.holdThemed]): once the row shows the themed icon it does not flip to
-     * the host's avatar later, so a host composition that lands after the decision is painted over.
-     * Guards that watch a module-composed avatar pass `holdThemed = false` and still yield to the
-     * host's own composition.
+     * warm. A guard installed here holds the themed icon ([HeaderPlaceholderGuard.holdThemed]):
+     * inside [THEMED_HOLD_WINDOW_MILLIS] the row does not flip to the host's avatar, so two nearly
+     * simultaneous messages never show one picture and then the other; a later update that carries
+     * the sender photo is released back to the host avatar. Guards that watch a module-composed
+     * avatar pass `holdThemed = false` and still yield to the host's own composition.
      *
      * The precondition is "no avatar to protect" rather than the exact `no-large-icon` verdict: the
      * slot can also be tied up by a launcher-icon placeholder or a blank sheet from the host, and
@@ -3161,22 +3226,16 @@ internal class NotificationPanelHooks(
         wrapper: Any? = null,
     ) {
         val verdict = HostAvatarPresence.evaluate(icon.context, sbn)
-        if (!verdict.renderable && !verdict.provisional) {
+        // Nothing to wait for: a notification that carries no avatar artwork (including the
+        // provisional first-message case) is themed at once by the caller, and when the theme
+        // engine was still cold the guard resolves the themed icon lazily on draw. The ladder is
+        // only for rows the host might still compose a photo for.
+        if (!verdict.renderable) {
             guardHeaderIconAgainstHostPlaceholder(icon, row, sbn, snapshot)
             return
         }
-        // Both cases are answered by watching the slot, but they differ in how much time the host
-        // deserves. "It has a photo" is worth ten seconds: ColorOS composes asynchronously and the
-        // app may still be loading the picture. "It probably has no photo" (a launcher-icon
-        // placeholder, an undecodable icon, a missing one) is a *guess* that the slot can settle
-        // within a few seconds, and sitting on the raw app icon that long is its own complaint.
-        //
-        // The exception is a package ColorOS itself treats as a personal-avatar sender. There the
-        // guess can be wrong — WeChat posts the first message of a conversation without a
-        // `largeIcon` while the host finishes composing the sender photo from its own store, just
-        // late. Those rows still take the themed icon at the 1600 ms gate (the bare glyph is its
-        // own complaint) — and once it is written the row keeps it: the demotion is final for this
-        // row's life, no later re-ask of the host turns it into an avatar.
+        // "It has a photo" is worth ten seconds: ColorOS composes asynchronously and the app may
+        // still be loading the picture.
         val hostAvatarPackage = HostAvatarPackages.contains(icon.context, sbn.packageName)
         val ladder = when {
             verdict.renderable && !verdict.provisional -> HOST_AVATAR_GRACE_MILLIS
@@ -3447,12 +3506,10 @@ internal class NotificationPanelHooks(
                 //   first seconds after a restart. Those rows keep the full window and only give up
                 //   on the last pass.
                 //
-                // Demotion is final for this row's life: the guard installed below holds the themed
-                // icon (see [themedHeaderRows]) and does not hand the row back to a host composition
-                // that lands later, and nothing re-asks the notification after the window closes.
-                // Flipping a row from the themed icon to 「头像 + 角标」 seconds later — or when a
-                // second message from the same sender updates the notification — is exactly what
-                // users reported as a glitch. Either the themed icon or the avatar, decided once.
+                // Once demoted, the guard installed below holds the themed icon for
+                // [THEMED_HOLD_WINDOW_MILLIS] so two messages popped almost together never flip
+                // from one picture to the other. A later update (a separate pop) that carries the
+                // sender photo is handed back to the host avatar by [themedHoldWindowPassedForAvatar].
                 // The gate reads [carriesPhoto] — what *this* pass just saw — rather than the verdict
                 // captured at bind time: a re-post that lands mid-ladder must not be demoted on the
                 // strength of a stale "no photo" answer.
@@ -3649,7 +3706,19 @@ internal class NotificationPanelHooks(
         private var nudges = 0
 
         fun start() {
-            if (holdThemed) themedHeaderRows[icon] = sbn.key
+            if (holdThemed) {
+                // Re-arming the guard for the same notification keeps the original settle time:
+                // the hold window is measured from when the themed icon first appeared, not
+                // extended by every internal re-arm.
+                val held = themedHeaderRows[icon]
+                if (held == null || held.key != sbn.key) {
+                    themedHeaderRows[icon] = ThemedHeaderHold(
+                        key = sbn.key,
+                        settledAt = SystemClock.elapsedRealtime(),
+                        content = notificationContentSignature(sbn),
+                    )
+                }
+            }
             observer = icon.viewTreeObserver
             observer?.addOnPreDrawListener(this)
             icon.addOnAttachStateChangeListener(this)
@@ -3680,7 +3749,13 @@ internal class NotificationPanelHooks(
             runCatching { observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this) }
             runCatching { icon.removeOnAttachStateChangeListener(this) }
             if (headerPlaceholderGuards[icon] === this) headerPlaceholderGuards.remove(icon)
-            if (holdThemed && themedHeaderRows[icon] == sbn.key) themedHeaderRows.remove(icon)
+            // A guard swapped out for its own replacement (put-new-then-stop-old) keeps the hold
+            // entry, so the replacement's start() preserves the original settle time.
+            if (holdThemed && headerPlaceholderGuards[icon] == null &&
+                themedHeaderRows[icon]?.key == sbn.key
+            ) {
+                themedHeaderRows.remove(icon)
+            }
         }
 
         /**
@@ -3694,6 +3769,7 @@ internal class NotificationPanelHooks(
          * yield now, and then dropping the guard is right.
          */
         fun rearmUnder(latest: RuntimeSnapshot) {
+            val heldBefore = if (holdThemed) themedHeaderRows[icon] else null
             stop()
             val latestSbn = runCatching { row?.let { statusBarNotificationFromRow(it) } }.getOrNull()
                 ?: return
@@ -3724,6 +3800,13 @@ internal class NotificationPanelHooks(
                 )
                 ?.stop()
             headerPlaceholderGuards[icon]?.start()
+            if (holdThemed && heldBefore != null && heldBefore.key == latestSbn.key) {
+                themedHeaderRows[icon] = ThemedHeaderHold(
+                    key = latestSbn.key,
+                    settledAt = heldBefore.settledAt,
+                    content = notificationContentSignature(latestSbn),
+                )
+            }
         }
 
         override fun onPreDraw(): Boolean = try {
@@ -3794,10 +3877,16 @@ internal class NotificationPanelHooks(
                     stop()
                     return true
                 }
-                // This row already settled on the themed icon (see [themedHeaderRows]); a host
-                // composition that lands later — a re-post attaching the sender photo, a second
-                // message from the same sender — must not flip the icon mid-display. Paint the
-                // themed icon back over it and keep holding the slot.
+                // A separate pop after the hold window that carries the sender photo is handled by
+                // the host: drop the hold and let the avatar stand. Inside the window the themed
+                // icon stays (two messages popped almost together never flip mid-display).
+                val latestSbn = runCatching { row?.let { statusBarNotificationFromRow(it) } }.getOrNull()
+                if (latestSbn != null && latestSbn.key == sbn.key &&
+                    themedHoldWindowPassedForAvatar(icon, latestSbn)
+                ) {
+                    releaseThemedHold(icon, sbn)
+                    return true
+                }
                 diagnostics.report(
                     level = DiagnosticLevel.Debug,
                     event = DiagnosticEvent.HostAvatarYield,
@@ -4350,24 +4439,35 @@ internal class NotificationPanelHooks(
          * systemui 后 原生图标」, all three screenshots were this one WeChat aggregate waiting out
          * the ladder).
          *
-         * 1600 ms is the second pass: every host composition ever logged landed on pass 0 (700 ms),
-         * so a row ColorOS really does paint an avatar for still shows that picture without a
-         * themed icon flashing first, while a row it ignores turns themed one beat later instead of
-         * eighteen seconds later. From there the themed icon is final for that row's life (see
-         * [themedHeaderRows]); no later re-check turns it into an avatar.
+         * 1600 ms is the second pass. Since a provisional row is now themed at bind (the ladder was
+         * what showed the host's native icon for 1.6 s before the 「原生图标转成主题图标」), this
+         * gate only applies to the cold-engine fallback where the themed plan could not be resolved
+         * yet and to a row that turned photo-less mid-window.
          */
         const val PROVISIONAL_DEMOTE_AFTER_MILLIS = 1_600L
 
         /**
-         * Extra wait after a provisional notification was updated inside the observation window.
+         * Extra wait after a notification was updated inside the observation window.
          *
-         * A second message from the same contact re-posts the same key and only then often carries
-         * the sender photo; the row is still on the host's bare glyph, so giving that update a few
-         * seconds to bring the photo is what lets the row show 「头像 + 角标」 from the start instead
-         * of settling on the themed icon in the middle of a burst. Bounded by the ladder's last
-         * pass, and only extends the wait — it never flips a row that already took the themed icon.
+         * A second message from the same sender re-posts the same key and may bring the sender
+         * photo; the pass gate gives that update a few more passes to show the photo instead of
+         * settling on the themed icon mid-conversation. Bounded by the ladder's last pass, and it
+         * only extends the wait — it never flips a row that already took the themed icon.
          */
         const val PROVISIONAL_UPDATE_GRACE_MILLIS = 3_000L
+
+        /**
+         * How long a row that settled on the themed icon keeps it against updates of the same
+         * notification.
+         *
+         * Two messages a contact sends almost together re-post the same key inside this window and
+         * the two pops are effectively one: flipping the icon from the themed one to the host's
+         * 「头像 + 角标」 while the first is still on screen is the 「主题图标短暂切换到原生」 glitch.
+         * Inside the window the themed icon stays; a later update — a separate pop — that carries
+         * the sender photo hands the slot back to the host's avatar instead (see
+         * [themedHoldWindowPassedForAvatar]).
+         */
+        const val THEMED_HOLD_WINDOW_MILLIS = 6_000L
 
         /**
          * How late a pass may arrive and still count as evidence about the slot.
