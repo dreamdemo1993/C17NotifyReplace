@@ -1211,6 +1211,83 @@ internal class NotificationPanelHooks(
     private val themedBadgeRows = LruCache<String, Boolean>(64)
 
     /**
+     * The last "avatar + badge" picture the host wrote itself (`DrawableWithBadge`) for a
+     * notification key, recorded in [installOplusHeaderBadgeApplyReapply].
+     *
+     * ColorOS paints that composition once and then repaints the slot with the bare `smallIcon`
+     * on every later bind/layout/update (heads-up re-binding, a shade re-layout, a regroup). For a
+     * row the module yields to the host that repaint was the visible 「头像 → 原生小图标」 flip:
+     * the module had no copy of the picture and could only ask the host to compose again two
+     * seconds later, which the host usually did not do at all. Keeping the instance lets the row
+     * put the already-composed avatar back in the first frame it is repainted away.
+     *
+     * Bounded to 32 entries on purpose: each entry is one small avatar bitmap (~40dp), and a
+     * key that has left the shade is dropped by the LRU once enough new notifications arrive.
+     */
+    private val hostComposedArtwork = LruCache<String, Drawable>(32)
+
+    private fun rememberHostComposedArtwork(key: String, drawable: Drawable?) {
+        if (drawable != null && isHostComposedIcon(drawable)) hostComposedArtwork.put(key, drawable)
+    }
+
+    /**
+     * Puts the remembered host composition back when the slot holds the bare glyph again, and
+     * installs a non-themed guard so later host repaints are repaired before they draw.
+     *
+     * Returns false when there is nothing to restore (no composition remembered, or the slot
+     * holds artwork that is neither the composition nor a raw icon — a photo the host just
+     * produced, which always wins).
+     */
+    private fun holdRememberedHostArtwork(
+        icon: ImageView,
+        row: Any?,
+        sbn: StatusBarNotification,
+        snapshot: RuntimeSnapshot,
+    ): Boolean {
+        val remembered = hostComposedArtwork.get(sbn.key) ?: return false
+        val shown = icon.drawable
+        if (shown !== remembered) {
+            if (shown != null &&
+                !runCatching { looksLikeRawIcon(icon.context, sbn, shown) }.getOrDefault(false)
+            ) {
+                return false
+            }
+            icon.clearColorFilter()
+            icon.imageTintList = null
+            icon.setImageDrawable(remembered)
+            diagnostics.report(
+                level = DiagnosticLevel.Info,
+                event = DiagnosticEvent.HostAvatarReplace,
+                message = "角标诊断：${sbn.packageName} 宿主重绘回原样图标，" +
+                    "恢复之前合成好的头像（头像+主题角标）",
+                attributes = mapOf(
+                    "package" to sbn.packageName,
+                    "key" to sbn.key,
+                    "art" to "${remembered.javaClass.simpleName} " +
+                        "${remembered.intrinsicWidth}x${remembered.intrinsicHeight}",
+                ),
+                occurrence = OccurrencePolicy.Once("panel:host_artwork_restored:${sbn.key}"),
+            )
+        }
+        headerPlaceholderGuards
+            .put(
+                icon,
+                HeaderPlaceholderGuard(
+                    icon = icon,
+                    row = row,
+                    sbn = sbn,
+                    snapshot = snapshot,
+                    plan = NotificationIconResolver.PanelIconRenderPlan(remembered, null),
+                    hostArtwork = shown,
+                    holdThemed = false,
+                ),
+            )
+            ?.stop()
+        headerPlaceholderGuards[icon]?.start()
+        return true
+    }
+
+    /**
      * `NotificationResolverExImpl.removeHeaderIconBadgeDrawable(String)` — the host only calls it
      * itself from `setRemoved()` (row dismissed), never on notification updates, so stale badge
      * compositions live as long as the notification does unless something evicts them.
@@ -1653,6 +1730,10 @@ internal class NotificationPanelHooks(
             if (composed != null && wrapper != null && isHostComposedIcon(composed)) {
                 try {
                     val sbn = statusBarNotificationOfWrapper(wrapper)
+                    // Kept so the next post of the same conversation — or a host repaint that
+                    // puts the raw glyph back over this picture — can show it again from the
+                    // first frame (see [rememberHostComposedArtwork]).
+                    sbn?.let { rememberHostComposedArtwork(it.key, composed) }
                     val iconView = members.headerGetIcon?.invoke(wrapper) as? ImageView
                     val context = iconView?.context ?: systemUiContext()
                     if (sbn != null && context != null &&
@@ -2071,6 +2152,14 @@ internal class NotificationPanelHooks(
                         reportRetriggerSkip(sbn, key, index, "头像位已有宿主合成图")
                         return@retrigger
                     }
+                    // The host composed this row before and then repainted the bare glyph over
+                    // it. Put that picture back instead of asking the host to run its pass again:
+                    // the pass writes the raw icon first and on ColorOS 17.99 usually never
+                    // writes a new composition at all (2026-12-18 16:57 and 17:00).
+                    if (holdRememberedHostArtwork(icon, rowView, current, snapshot)) {
+                        if (avatarRetriggers[key] === token) avatarRetriggers.remove(key)
+                        return@retrigger
+                    }
                     val binding = oplusExtensions[wrapper]
                     val oplusHeader = members.oplusHeader
                     val update = oplusHeader?.updateIconRoundness
@@ -2467,6 +2556,12 @@ internal class NotificationPanelHooks(
                     val hostAvatar = HostAvatarPresence.evaluate(icon.context, sbn)
                     if (hostAvatar.renderable) {
                         headerPlaceholderGuards.remove(icon)?.stop()
+                        // The host already composed this conversation's 「头像 + 角标」 and then
+                        // repainted the bare glyph over it (a heads-up re-bind, a re-layout, an
+                        // update). Put that very picture back now, in the same frame the host
+                        // cleared it, instead of waiting for the retrigger ladder to ask the host
+                        // for a composition it usually never writes again (2026-12-18 17:00).
+                        holdRememberedHostArtwork(icon, row, sbn, snapshot)
                         // Did the module itself paint this slot on an earlier bind? If so the
                         // themed icon is still what the user sees, and the host only composes
                         // avatars inside its own bind pass — which nothing re-runs for a re-post
@@ -2555,6 +2650,7 @@ internal class NotificationPanelHooks(
                     // 1.6 s before the ladder re-installed it.
                     if (verdict.renderable) {
                         headerPlaceholderGuards.remove(icon)?.stop()
+                        if (holdRememberedHostArtwork(icon, row, sbn, snapshot)) return
                     }
                     // A row with **nothing to compose from** does not wait at all. The ladder below
                     // is armed on this `CachedIconView`, and on the lock screen the host rebuilds
@@ -3372,6 +3468,7 @@ internal class NotificationPanelHooks(
                 val hostAnswered = HostAvatarPresence.hasHostCompositionShape(current)
                 if (!looksLikeRawIcon(icon.context, sbn, current)) {
                     hostArtwork = current
+                    rememberHostComposedArtwork(sbn.key, current)
                     diagnostics.report(
                         level = DiagnosticLevel.Debug,
                         event = DiagnosticEvent.HostAvatarYield,
@@ -3390,11 +3487,26 @@ internal class NotificationPanelHooks(
                 // The host already proved it composes an avatar for this row, and this sample is
                 // one of its own repaints. Put that composition back instead of demoting the row to
                 // the theme icon: the picture is still correct, only the write order slipped.
-                val landed = hostArtwork
+                val landed = hostArtwork ?: hostComposedArtwork.get(sbn.key)
                 if (landed != null) {
                     icon.clearColorFilter()
                     icon.imageTintList = null
                     icon.setImageDrawable(landed)
+                    headerPlaceholderGuards
+                        .put(
+                            icon,
+                            HeaderPlaceholderGuard(
+                                icon = icon,
+                                row = row,
+                                sbn = sbn,
+                                snapshot = snapshot,
+                                plan = NotificationIconResolver.PanelIconRenderPlan(landed, null),
+                                hostArtwork = current,
+                                holdThemed = false,
+                            ),
+                        )
+                        ?.stop()
+                    headerPlaceholderGuards[icon]?.start()
                     diagnostics.report(
                         level = DiagnosticLevel.Info,
                         event = DiagnosticEvent.HostAvatarReplace,
