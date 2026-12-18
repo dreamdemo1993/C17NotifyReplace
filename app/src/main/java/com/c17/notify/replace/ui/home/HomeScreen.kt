@@ -85,6 +85,7 @@ import com.c17.notify.replace.ui.component.PageBackdropBox
 import com.c17.notify.replace.ui.component.TopBarBackdropProvider
 import com.c17.notify.replace.ui.component.blur.rememberBlurBackdrop
 import com.c17.notify.replace.ui.component.captureBackdrop
+import com.c17.notify.replace.ui.component.overScrollVertical
 import com.c17.notify.replace.ui.component.glass.GlassIcons
 import com.c17.notify.replace.ui.theme.C17NotifyReplaceTheme
 import kotlinx.coroutines.launch
@@ -103,7 +104,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
 import java.util.Date
