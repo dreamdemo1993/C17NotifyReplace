@@ -2525,7 +2525,13 @@ internal class NotificationPanelHooks(
                     // first and the sender photo ~9s later). Once the row yields the slot belongs
                     // to the host; the ladder below re-arms a guard if the host still draws nothing.
                     val verdict = HostAvatarPresence.evaluate(icon.context, sbn)
-                    if (verdict.renderable || verdict.provisional) {
+                    // Only a notification that *carries* a photo says the host now owns the row.
+                    // A provisional row (no artwork in the notification yet) keeps its themed guard:
+                    // the guard already yields on the first host composition it sees, and dropping
+                    // it here made every re-bind — including the host passes our retrigger ladder
+                    // asks for — flash the bare app icon for another 1.6 s before the ladder
+                    // re-installed it.
+                    if (verdict.renderable) {
                         headerPlaceholderGuards.remove(icon)?.stop()
                     }
                     // A row with **nothing to compose from** does not wait at all. The ladder below
@@ -3085,13 +3091,15 @@ internal class NotificationPanelHooks(
         // within a few seconds, and sitting on the raw app icon that long is its own complaint.
         //
         // The exception is a package ColorOS itself treats as a personal-avatar sender. There the
-        // guess is usually wrong — WeChat posts many notifications without a `largeIcon` and the
-        // host composes the sender photo from its own contact store, just late. A themed icon
-        // strips both the avatar and the badge, so those rows get the full window; meanwhile they
-        // show the host's own "app icon + badge", which is a fine intermediate.
+        // guess can be wrong — WeChat posts the first message of a conversation without a
+        // `largeIcon` while the host finishes composing the sender photo from its own store, just
+        // late. Those rows still take the themed icon at the 1600 ms gate (the bare glyph is its
+        // own complaint), but the demotion branch below asks the host to run its composition pass
+        // again a couple of times; the guard hands the slot back the moment that picture lands.
+        val hostAvatarPackage = HostAvatarPackages.contains(icon.context, sbn.packageName)
         val ladder = when {
             verdict.renderable && !verdict.provisional -> HOST_AVATAR_GRACE_MILLIS
-            HostAvatarPackages.contains(icon.context, sbn.packageName) -> HOST_AVATAR_GRACE_MILLIS
+            hostAvatarPackage -> HOST_AVATAR_GRACE_MILLIS
             else -> PLACEHOLDER_PROBE_MILLIS
         }.let { full ->
             // The long window only buys anything while the host may still be working on this post.
@@ -3117,6 +3125,7 @@ internal class NotificationPanelHooks(
         // time is stale the moment the app re-posts with a picture attached, and the log line that
         // records a demotion has to name what the last pass actually saw.
         var currentReason = verdict.reason
+        var currentProvisional = verdict.provisional
         // When the ladder was armed. Posted on the view, so the system may freeze it for minutes
         // (screen off, doze) and fire a late pass against a slot that has been rebound since —
         // see the overrun check inside the lambda.
@@ -3171,6 +3180,7 @@ internal class NotificationPanelHooks(
                 val observed = latest ?: sbn
                 val reread = HostAvatarPresence.evaluate(icon.context, observed)
                 currentReason = reread.reason
+                currentProvisional = reread.provisional
                 val carriesPhoto = reread.renderable && !reread.provisional
                 // A photo in the notification is **not** the same thing as a composition in the
                 // slot, and treating the former as an answer is what left rows on the bare icon for
@@ -3381,6 +3391,20 @@ internal class NotificationPanelHooks(
                 // 头像」. One extra evaluation on a cached verdict, so the cost is a no-op for a row
                 // that really has no avatar.
                 armAvatarUndoRecheck(icon, row, sbn, snapshot)
+                // The demotion is only about what the slot shows *now*. A package ColorOS itself
+                // composes avatars for can still finish that composition after this gate: its
+                // resolver runs asynchronously, and for a notification posted without a
+                // `largeIcon` (WeChat's first message of a group conversation) it can answer
+                // seconds later, while the module's guard is already holding the themed icon and
+                // the host is never asked to run its bind pass again. Re-offer the row to the
+                // host a couple of times — the same ladder the yield path uses — and the guard
+                // hands the slot back the moment the host paints its composition.
+                if (hostAvatarPackage && currentProvisional) {
+                    val rowView = row as? View
+                    if (rowView != null && wrapper != null) {
+                        armHostAvatarRetrigger(rowView, icon, wrapper, observed, snapshot)
+                    }
+                }
                 } catch (throwable: Throwable) {
                     reportCallbackFailure("panel:avatar_probe", throwable)
                 }
