@@ -655,6 +655,11 @@ internal class NotificationPanelHooks(
             iconView.imageTintList = null
             iconView.clearColorFilter()
             iconView.setImageDrawable(drawable)
+            // The slot has no guard or timed verify (unlike the header path), so a host repaint
+            // after this write — ColorOS empties the public icon when it re-binds the redacted
+            // layout, which is the blank white block while a row is collapsed (2026-12-18 17:51,
+            // Installer X) — stayed until the row expanded into the private header. Watch it.
+            guardPublicIcon(iconView, row, sbn, snapshot)
             diagnostics.report(
                 level = DiagnosticLevel.Info,
                 event = DiagnosticEvent.PackageIconResolved,
@@ -678,6 +683,183 @@ internal class NotificationPanelHooks(
         findViewById<ImageView>(android.R.id.icon)?.let { return it }
         val id = systemUiId("icon")
         return if (id != 0) findViewById(id) else null
+    }
+
+    /** Public-layout icon guards; one per icon view, so a re-run restarts the existing one. */
+    private val publicIconGuards = java.util.WeakHashMap<ImageView, PublicIconGuard>()
+
+    /**
+     * Keeps the theme icon in the redacted ("隐藏通知内容") layout of a collapsed row.
+     *
+     * [applyHiddenContentIcon] writes the theme icon once, when `setHideSensitive` runs, and
+     * nothing looks at the view again. The host, however, re-binds that public layout on its own
+     * later passes (a shade re-layout, a content update, the first real bind after the row was
+     * inflated 0x0) and puts its own artwork back — for a row without a large icon that is the
+     * white monochrome sheet, seen as a blank white block while the notification is collapsed. The
+     * same row shows the themed icon once expanded, because the private header goes through
+     * [applyPanelIcon] and its [HeaderPlaceholderGuard].
+     *
+     * The guard only steps in when the host put a placeholder back (blank sheet / monochrome mask
+     * / the raw small icon); anything else — a photo the host composed — is left alone. One
+     * identity compare per frame while nothing changes.
+     */
+    private fun guardPublicIcon(
+        icon: ImageView,
+        row: Any?,
+        sbn: StatusBarNotification,
+        snapshot: RuntimeSnapshot,
+    ) {
+        val existing = publicIconGuards[icon]
+        if (existing != null && existing.sbn.key == sbn.key && !existing.isStopped()) {
+            existing.rearm(row, snapshot, icon.drawable)
+            return
+        }
+        publicIconGuards.put(icon, PublicIconGuard(icon, row, sbn, snapshot, icon.drawable))?.stop()
+        val guard = publicIconGuards[icon] ?: return
+        guard.start()
+        // Catches up the current frame at once: the view may have been re-inflated since the
+        // guard stopped and already show the host's placeholder while the shade is idle.
+        guard.checkNow()
+    }
+
+    private inner class PublicIconGuard(
+        private val icon: ImageView,
+        private var row: Any?,
+        private val sbn: StatusBarNotification,
+        private var snapshot: RuntimeSnapshot,
+        initial: Drawable?,
+    ) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+
+        private var observer: ViewTreeObserver? = null
+        private var written: Drawable? = initial
+        private var repairs = 0
+        private var lastRepairAt = 0L
+        private var stopped = false
+
+        fun start() {
+            observer = icon.viewTreeObserver
+            observer?.addOnPreDrawListener(this)
+            icon.addOnAttachStateChangeListener(this)
+        }
+
+        fun rearm(row: Any?, snapshot: RuntimeSnapshot, writtenNow: Drawable?) {
+            this.row = row
+            this.snapshot = snapshot
+            if (writtenNow != null) written = writtenNow
+        }
+
+        fun stop() {
+            if (stopped) return
+            stopped = true
+            runCatching { observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this) }
+            runCatching { icon.removeOnAttachStateChangeListener(this) }
+            if (publicIconGuards[icon] === this) publicIconGuards.remove(icon)
+        }
+
+        fun isStopped(): Boolean = stopped
+
+        /** Runs the check outside a draw pass (on the main thread, right after a write). */
+        fun checkNow() {
+            try {
+                onPublicPreDraw()
+            } catch (throwable: Throwable) {
+                reportCallbackFailure("panel:public_icon_predraw", throwable)
+            }
+        }
+
+        override fun onPreDraw(): Boolean = try {
+            onPublicPreDraw()
+        } catch (throwable: Throwable) {
+            reportCallbackFailure("panel:public_icon_predraw", throwable)
+            true
+        }
+
+        private fun onPublicPreDraw(): Boolean {
+            if (stopped) return true
+            if (!icon.isAttachedToWindow) return true
+            if (!configuration.isCurrent(snapshot)) {
+                snapshot = configuration.snapshot
+            }
+            val latest = runCatching { row?.let { statusBarNotificationFromRow(it) } }.getOrNull()
+            // The row is being reused for another notification, or its public layout is going
+            // away (the row expanded, or the user unlocked): the header path owns the slot now.
+            if (latest != null && latest.key != sbn.key) {
+                stop()
+                return true
+            }
+            val rowNow = row ?: latest
+            val publicNow = runCatching {
+                rowNow != null && members.rowShouldShowPublic?.invoke(rowNow) as? Boolean == true
+            }.getOrDefault(false)
+            if (!publicNow) {
+                stop()
+                return true
+            }
+            if (!snapshot.config.panelIconReplacementEnabled || !snapshot.resolver.panelThemeIconsEnabled()) {
+                stop()
+                return true
+            }
+            val current = icon.drawable ?: return true
+            if (current === written) return true
+            val now = SystemClock.uptimeMillis()
+            if (repairs >= MAX_GROUP_ICON_TAKEOVERS &&
+                now - lastRepairAt < TAKEOVER_QUIET_INTERVAL_MILLIS
+            ) {
+                return true
+            }
+            val themed = snapshot.resolver.resolvePanelThemeDrawable(icon.context, sbn)
+                ?: return true
+            // A themed icon that is itself a flat sheet would be no better than the placeholder.
+            if (HostAvatarPresence.looksBlank(themed) || HostAvatarPresence.looksLikeMonochromeMask(themed)) {
+                return true
+            }
+            val placeholder = HostAvatarPresence.looksBlank(current) ||
+                HostAvatarPresence.looksLikeMonochromeMask(current) ||
+                looksLikeRawIcon(icon.context, sbn, current)
+            if (!placeholder) {
+                // Whatever the host painted is real content (most likely a composed avatar); leave
+                // it alone and remember it so this frame's compare does not re-test it.
+                written = current
+                return true
+            }
+            lastRepairAt = now
+            repairs++
+            if (repairs == 1) {
+                diagnostics.report(
+                    level = DiagnosticLevel.Debug,
+                    event = DiagnosticEvent.IconReapplied,
+                    message = "隐藏通知内容形态（公开视图）图标被宿主换回占位图，补铺主题图标",
+                    attributes = mapOf(
+                        "package" to sbn.packageName,
+                        "key" to sbn.key,
+                        "art" to "${current.javaClass.simpleName} " +
+                            "${current.intrinsicWidth}x${current.intrinsicHeight}",
+                    ),
+                    occurrence = OccurrencePolicy.Once("hidden_content_icon_repair:${sbn.key}"),
+                )
+            }
+            icon.background = null
+            icon.foreground = null
+            icon.imageTintList = null
+            icon.clearColorFilter()
+            icon.setImageDrawable(themed)
+            written = themed
+            return true
+        }
+
+        override fun onViewAttachedToWindow(view: View) {
+            if (stopped) return
+            observer = icon.viewTreeObserver.also { it.addOnPreDrawListener(this) }
+            if (icon.drawable !== written) onPreDraw()
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            // Same policy as the other draw-time guards: shade re-layouts detach rows constantly,
+            // so only drop the listener and re-arm on the next attach.
+            runCatching { observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this) }
+            observer = null
+            stopGuardIfStillDetached(icon, ::stop)
+        }
     }
 
     /**
