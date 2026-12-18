@@ -88,6 +88,7 @@ import com.c17.notify.replace.ui.component.captureBackdrop
 import com.c17.notify.replace.ui.component.overScrollVertical
 import com.c17.notify.replace.ui.component.glass.GlassIcons
 import com.c17.notify.replace.ui.theme.C17NotifyReplaceTheme
+import com.c17.notify.replace.ui.theme.LocalAppDarkMode
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -114,6 +115,16 @@ private const val SOFTWARE_VERSION_PROPERTY = "ro.build.display.id.show"
 /** 卡片水平外边距：与 Flyna 首页保持一致（12dp）。 */
 private val HOME_CARD_HORIZONTAL_PADDING = 12.dp
 private val HOME_CARD_SPACING = 12.dp
+
+/** 首页状态大卡的语义状态色（与主题主色解耦，避免整屏只有一种蓝）。 */
+private val StatusGreenLight = Color(0xFF2E9B57)
+private val StatusGreenDark = Color(0xFF81C784)
+private val StatusGreenContainerLight = Color(0xFFE3F6E8)
+private val StatusGreenContainerDark = Color(0xFF163523)
+private val StatusAmberLight = Color(0xFFC77700)
+private val StatusAmberDark = Color(0xFFFFB300)
+private val StatusAmberContainerLight = Color(0xFFFFF3D6)
+private val StatusAmberContainerDark = Color(0xFF3A3018)
 
 @Composable
 fun HomeScreen(
@@ -313,14 +324,17 @@ private fun StatusSection(
         state.config.rulesEnabled -> ModuleRunState.Running
         else -> ModuleRunState.Stopped
     }
+    // 状态色走语义色（运行中=绿 / 异常=琥珀 / 停用=中性），不再用主题主色：
+    // 否则状态大卡与下面全宽主按钮会是两块并排的大面积蓝色。
+    val isDark = LocalAppDarkMode.current
     val accentColor = when (runState) {
-        ModuleRunState.Running -> MiuixTheme.colorScheme.primary
-        ModuleRunState.Warning -> MiuixTheme.colorScheme.error
+        ModuleRunState.Running -> if (isDark) StatusGreenDark else StatusGreenLight
+        ModuleRunState.Warning -> if (isDark) StatusAmberDark else StatusAmberLight
         ModuleRunState.Stopped -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     val containerColor = when (runState) {
-        ModuleRunState.Running -> MiuixTheme.colorScheme.primaryContainer
-        ModuleRunState.Warning -> MiuixTheme.colorScheme.errorContainer
+        ModuleRunState.Running -> if (isDark) StatusGreenContainerDark else StatusGreenContainerLight
+        ModuleRunState.Warning -> if (isDark) StatusAmberContainerDark else StatusAmberContainerLight
         ModuleRunState.Stopped -> MiuixTheme.colorScheme.surfaceContainerHigh
     }
     val statusTitle = when {
